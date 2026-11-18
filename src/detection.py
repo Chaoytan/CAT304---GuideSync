@@ -18,7 +18,6 @@ All settings come from config.py.
 
 import time
 from collections import deque
-from dataclasses import dataclass
 from typing import Deque, List, Optional, Set
 
 import cv2
@@ -28,18 +27,7 @@ from ultralytics import YOLO
 
 import config
 from capture import Frame
-
-
-@dataclass
-class Detection:
-    """One detected object, in the format agreed for the message manager."""
-
-    frame_id: int
-    timestamp: float  # time.monotonic() when the frame was captured
-    class_name: str  # one of the five classes
-    confidence: float
-    box_xyxy: tuple  # pixels, in the frame given to the detector
-    zone: str  # "left", "centre" or "right"
+from detection_types import Detection  # noqa: F401  (re-exported for other modules)
 
 
 def resize_to_width(image: np.ndarray, width: int) -> np.ndarray:
