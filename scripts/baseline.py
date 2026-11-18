@@ -15,6 +15,7 @@ three annotated frames (start, middle, end) to check what was in view.
 Run from the project folder:
     $env:CAM_INDEX = "1"
     python scripts/baseline.py --seconds 20 --note "desk, daylight"
+    python scripts/baseline.py --seconds 20 --device 0   # on the NVIDIA GPU
 """
 
 import argparse
@@ -30,7 +31,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from capture import Camera, camera_index_from_env  # noqa: E402
 from detection import (  # noqa: E402
-    MIN_CONFIDENCE, PROJECT_ROOT, TARGET_CLASSES, Detector, resize_to_width,
+    DEVICE, MIN_CONFIDENCE, PROJECT_ROOT, TARGET_CLASSES, Detector, resize_to_width,
 )
 from detection_demo import draw  # noqa: E402
 
@@ -41,12 +42,12 @@ import ultralytics  # noqa: E402
 
 def environment_lines(detector: Detector, camera: Camera) -> List[str]:
     """Describe software, hardware and settings for the record."""
-    gpu = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "none used"
+    gpu = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "none"
     return [
         f"Date: {datetime.now():%Y-%m-%d %H:%M:%S}",
         f"Python {platform.python_version()}, torch {torch.__version__}, "
         f"ultralytics {ultralytics.__version__}, opencv {cv2.__version__}",
-        f"CPU: {platform.processor()}, CUDA GPU: {gpu}",
+        f"CPU: {platform.processor()}, CUDA GPU available: {gpu}",
         f"Device: {detector.device}, input width: {detector.input_width}, "
         f"min confidence: {MIN_CONFIDENCE}",
         f"Camera index {camera.index}, accepted {camera.accepted_settings()}",
@@ -64,12 +65,13 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--seconds", type=float, default=20.0)
     parser.add_argument("--note", default="", help="scene description, e.g. 'desk, daylight'")
+    parser.add_argument("--device", default=DEVICE, help="'cpu' or '0' for the first NVIDIA GPU")
     args = parser.parse_args()
 
     out_dir = os.path.join(PROJECT_ROOT, "logs", f"baseline_{datetime.now():%Y%m%d_%H%M%S}")
     os.makedirs(out_dir, exist_ok=True)
 
-    detector = Detector()
+    detector = Detector(device=args.device)
     camera = Camera(camera_index_from_env())
     camera.start()
     time.sleep(1.0)
