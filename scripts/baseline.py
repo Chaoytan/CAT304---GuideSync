@@ -33,7 +33,7 @@ from capture import Camera, camera_index_from_env  # noqa: E402
 import config  # noqa: E402
 from config import DEVICE, PROJECT_ROOT, TARGET_CLASSES  # noqa: E402
 from detection import Detector, resize_to_width  # noqa: E402
-from detection_demo import draw  # noqa: E402
+from overlay import draw_boxes as draw  # noqa: E402
 
 import cv2  # noqa: E402
 import torch  # noqa: E402
