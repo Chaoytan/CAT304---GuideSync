@@ -30,9 +30,9 @@ from typing import List
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from capture import Camera, camera_index_from_env  # noqa: E402
-from detection import (  # noqa: E402
-    DEVICE, MIN_CONFIDENCE, PROJECT_ROOT, TARGET_CLASSES, Detector, resize_to_width,
-)
+import config  # noqa: E402
+from config import DEVICE, PROJECT_ROOT, TARGET_CLASSES  # noqa: E402
+from detection import Detector, resize_to_width  # noqa: E402
 from detection_demo import draw  # noqa: E402
 
 import cv2  # noqa: E402
@@ -48,9 +48,10 @@ def environment_lines(detector: Detector, camera: Camera) -> List[str]:
         f"Python {platform.python_version()}, torch {torch.__version__}, "
         f"ultralytics {ultralytics.__version__}, opencv {cv2.__version__}",
         f"CPU: {platform.processor()}, CUDA GPU available: {gpu}",
-        f"Device: {detector.device}, input width: {detector.input_width}, "
-        f"min confidence: {MIN_CONFIDENCE}",
+        f"Device used: {detector.device}, input width: {detector.input_width}",
+        f"Class thresholds: {detector.thresholds} (no persistence filter in this script)",
         f"Camera index {camera.index}, accepted {camera.accepted_settings()}",
+        f"config.py: {config.snapshot()}",
     ]
 
 
@@ -65,7 +66,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--seconds", type=float, default=20.0)
     parser.add_argument("--note", default="", help="scene description, e.g. 'desk, daylight'")
-    parser.add_argument("--device", default=DEVICE, help="'cpu' or '0' for the first NVIDIA GPU")
+    parser.add_argument("--device", default=DEVICE, help="'auto', 'cpu' or '0' for the first NVIDIA GPU")
     args = parser.parse_args()
 
     out_dir = os.path.join(PROJECT_ROOT, "logs", f"baseline_{datetime.now():%Y%m%d_%H%M%S}")

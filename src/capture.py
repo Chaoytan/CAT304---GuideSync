@@ -24,6 +24,8 @@ from typing import Optional
 import cv2
 import numpy as np
 
+import config
+
 
 @dataclass
 class Frame:
@@ -34,7 +36,7 @@ class Frame:
     image: np.ndarray  # BGR image, as given by OpenCV
 
 
-def camera_index_from_env(var_name: str = "CAM_INDEX") -> int:
+def camera_index_from_env(var_name: str = config.CAMERA_INDEX_ENV) -> int:
     """Read the camera index from an environment variable.
 
     Raises a clear error if the variable is missing or not a whole number,
@@ -59,11 +61,11 @@ class Camera:
     def __init__(
         self,
         index: int,
-        width: int = 1920,
-        height: int = 1080,
-        fps: int = 30,
-        loss_timeout_s: float = 1.0,
-        reopen_interval_s: float = 1.0,
+        width: int = config.CAMERA_WIDTH,
+        height: int = config.CAMERA_HEIGHT,
+        fps: int = config.CAMERA_FPS,
+        loss_timeout_s: float = config.CAMERA_LOSS_TIMEOUT_S,
+        reopen_interval_s: float = config.CAMERA_REOPEN_INTERVAL_S,
     ) -> None:
         self.index = index
         self.width = width
