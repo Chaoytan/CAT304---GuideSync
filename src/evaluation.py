@@ -21,6 +21,7 @@ index refers to the line number (from 0) in the set's classes.txt. Classes
 other than the five targets are ignored.
 """
 
+import os
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -70,6 +71,23 @@ class ClassCounts:
     def recall(self) -> Optional[float]:
         """TP / (TP + FN), or None if there were no labelled boxes."""
         return self.tp / (self.tp + self.fn) if self.tp + self.fn else None
+
+
+SET_LAYOUT_HELP = """Expected layout for a set (e.g. data/dev):
+    data/dev/images/       the .jpg/.png pictures
+    data/dev/labels/       one YOLO .txt per picture (empty file = no objects)
+    data/dev/classes.txt   class names, one per line, in label-index order"""
+
+
+def missing_set_parts(set_dir: str) -> List[str]:
+    """Return the required parts of a set folder that do not exist (empty if all OK)."""
+    parts = [
+        set_dir,
+        os.path.join(set_dir, "images"),
+        os.path.join(set_dir, "labels"),
+        os.path.join(set_dir, "classes.txt"),
+    ]
+    return [p for p in parts if not os.path.exists(p)]
 
 
 def load_class_names(path: str) -> List[str]:

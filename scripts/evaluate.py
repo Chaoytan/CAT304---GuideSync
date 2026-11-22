@@ -42,8 +42,8 @@ import config  # noqa: E402
 from capture import Frame  # noqa: E402
 from detection import Detector, resize_to_width  # noqa: E402
 from evaluation import (  # noqa: E402
-    ClassCounts, ImageResult, add_counts, format_ratio, load_class_names,
-    load_yolo_labels, match_image, overall,
+    SET_LAYOUT_HELP, ClassCounts, ImageResult, add_counts, format_ratio, load_class_names,
+    load_yolo_labels, match_image, missing_set_parts, overall,
 )
 
 import cv2  # noqa: E402
@@ -133,6 +133,9 @@ def main() -> None:
                  "fixed on the dev set. If that is the case, run again with --final.")
 
     set_dir = os.path.join(args.data_dir, args.set)
+    missing = missing_set_parts(set_dir)
+    if missing:
+        sys.exit("Cannot evaluate: not found:\n    " + "\n    ".join(missing) + "\n" + SET_LAYOUT_HELP)
     class_names = load_class_names(os.path.join(set_dir, "classes.txt"))
     detector = Detector(device=args.device)
     out_dir = os.path.join(config.PROJECT_ROOT, "logs", f"eval_{args.set}_{datetime.now():%Y%m%d_%H%M%S}")
