@@ -28,13 +28,17 @@ DEVICE = "auto"  # "auto" = first NVIDIA GPU if available, else CPU; or "cpu" / 
 
 TARGET_CLASSES: Tuple[str, ...] = ("person", "chair", "backpack", "bottle", "dining table")
 
-# PROVISIONAL: minimum confidence for a detection to count, per class.
+# Minimum confidence for a detection to count, per class. Chosen on the
+# development set (227 images: 99 home room + 128 corridor) with
+# scripts/tune_thresholds.py: each class lowered as far as precision stayed
+# near 0.80. Backpack is the exception (dev precision 0.73): no threshold
+# gives useful recall at 0.80. Fixed before the held-out test run.
 CLASS_CONFIDENCE: Dict[str, float] = {
-    "person": 0.40,
-    "chair": 0.40,
-    "backpack": 0.40,
-    "bottle": 0.40,
-    "dining table": 0.40,
+    "person": 0.25,  # dev precision 0.90 (69/77), recall 0.90 (69/77)
+    "chair": 0.40,  # dev precision 0.83 (38/46), recall 0.37 (38/102)
+    "backpack": 0.10,  # dev precision 0.73 (47/64), recall 0.28 (47/165)
+    "bottle": 0.15,  # dev precision 0.93 (90/97), recall 0.59 (90/153)
+    "dining table": 0.10,  # dev precision 0.93 (37/40), recall 0.38 (37/97)
 }
 
 # ---------- Persistence filter (detection.py) ----------
