@@ -10,3 +10,5 @@ logs/
 marker_*.png
 module2_markers/
 lounge_markers/
+CLAUDE.md
+snapshots/

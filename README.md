@@ -43,13 +43,14 @@ Camera test scripts (read `CAM_INDEX`): `scripts/find_cam.py`, `scripts/preview.
 ## Project layout
 | Path | Purpose |
 |---|---|
-| `modules/camera.py`, `modules/detection.py` | Frame capture; YOLO detection (`MockDetector` for offline work) |
+| `src/` | Module 1 YOLO11n detector, threaded camera capture, persistence filter, fake detector, evaluation, overlay |
+| `modules/camera.py`, `modules/detection.py` | Pipeline camera wrapper & YOLO/Mock detector |
 | `modules/obstacle_analyzer.py` | Direction, proximity heuristic, priority, stability and repeat filtering |
 | `modules/direction_checkpoint.py`, `modules/lounge.py` | ArUco checkpoint reader, linear & branching route state machines |
 | `modules/routes/route.json`, `modules/routes/lounge.json` | Checkpoint and lounge route cue configurations |
 | `modules/voice_guidance.py`, `modules/tts/` | Thread-safe priority TTS queue, cooldown suppression, staleness check, `pyttsx3` Zira engine |
 | `main.py`, `ui/dashboard.py`, `config.py` | Pipeline integration, preview overlay, logging, central config |
-| `scripts/`, `sample_data/` | Camera diagnostics, checkpoint demo, TTS replay & sample sequence |
+| `scripts/`, `sample_data/` | Camera diagnostics, detector evaluation/demos, checkpoint demo, TTS replay & sample sequence |
 | `tests/` | Unit and integration tests for all modules and UI |
 | `docs/` | Detailed Module 2 checkpoint & Module 3 TTS guides |
 
