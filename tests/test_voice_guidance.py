@@ -2,6 +2,7 @@ import time
 import unittest
 
 from modules.voice_guidance import PrintBackend, VoiceGuidance
+from src.detection_types import Detection
 
 
 def wait_for(predicate, timeout=2.0):
@@ -42,13 +43,21 @@ class TestVoice(unittest.TestCase):
         self.assertEqual(self.backend.spoken, [])
         v.stop()
 
-    def test_obstacle_escalation_and_checkpoint_cue(self):
+    def test_detection_whitelist_and_checkpoint_cue(self):
         v = self.make()
-        v.speak({"message": "Person ahead, near", "direction": "centre", "priority": "high", "label": "person", "proximity": "near"})
-        self.assertTrue(wait_for(lambda: self.backend.spoken == ["Person ahead, near"]))
-        v.speak({"message": "Person ahead, very close", "direction": "centre", "priority": "high", "label": "person", "proximity": "very close"})
-        self.assertTrue(wait_for(lambda: "Person ahead, very close" in self.backend.spoken))
-        v.speak({"status": "expected_visible", "seen": [10], "expected": 10, "text": "Entrance marker identified.", "duplicate_key": "checkpoint:10"})
+        now = time.monotonic()
+        v.speak([
+            Detection(1, now, "car", 0.9, (10, 10, 50, 50), "centre"),
+            Detection(1, now, "person", 0.9, (250, 50, 350, 300), "centre"),
+        ])
+        self.assertTrue(wait_for(lambda: self.backend.spoken == ["Person, centre of view."]))
+        v.speak({
+            "status": "expected_visible",
+            "seen": [10],
+            "expected": 10,
+            "text": "Entrance marker identified.",
+            "duplicate_key": "checkpoint:10",
+        })
         self.assertTrue(wait_for(lambda: "Entrance marker identified." in self.backend.spoken))
         v.stop()
 

@@ -31,6 +31,7 @@ from src.detection import Detector, PersistenceFilter
 from src.fake_detector import DEMO_LENGTH_S, DEMO_SCENARIO, FakeDetector, Tick
 from modules.direction_checkpoint import MarkerReader, Route
 from modules.lounge import LoungeRoute
+from modules.obstacle_analyzer import prioritize
 from modules.tts import AdapterOptions, SpeechConfig
 from modules.voice_guidance import PrintBackend, VoiceGuidance
 from ui import dashboard
@@ -151,7 +152,11 @@ def _handle_key(key: int, voice: VoiceGuidance, route, checkpoint: dict | None, 
 def _build_voice(no_voice: bool) -> VoiceGuidance:
     speech_cfg = SpeechConfig(
         cooldown_s=config.REPEAT_COOLDOWN_S,
-        adapter_options=AdapterOptions(frame_width=config.INPUT_WIDTH),
+        adapter_options=AdapterOptions(
+            frame_width=config.INPUT_WIDTH,
+            labels=config.TARGET_CLASSES,
+            label_priorities=config.TTS_LABEL_PRIORITIES,
+        ),
     )
     speech_cfg.ttl_by_kind["object"] = config.TTS_OBJECT_TTL_S
     return VoiceGuidance(
@@ -186,7 +191,7 @@ def run_tick_stream(
         if tick.camera_status != "ok":
             continue
 
-        accepted = persistence.update(tick.detections)
+        accepted = prioritize(persistence.update(tick.detections))
         if accepted:
             voice.speak(accepted, created_at=time.monotonic() if fast else None)
 
@@ -268,7 +273,7 @@ def main() -> None:
                     voice.speak(checkpoint, created_at=frame.timestamp)
 
                 detections = detector.detect(frame)
-                accepted = persistence.update(detections)
+                accepted = prioritize(persistence.update(detections))
                 if accepted:
                     voice.speak(accepted)
 

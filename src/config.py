@@ -3,9 +3,6 @@
 Every tunable value lives here so that each run can record exactly which
 settings it used (see `snapshot()`). Change values here, not in the module
 files. Ask the team before changing a default.
-
-Values marked PROVISIONAL are starting points only. They must be tuned on
-the development images, and fixed before the held-out test set is used.
 """
 
 import os
@@ -22,7 +19,7 @@ CAMERA_LOSS_TIMEOUT_S = 1.0  # no new frame for this long -> status "lost"
 CAMERA_REOPEN_INTERVAL_S = 1.0  # wait between reconnect attempts
 
 # ---------- Detection (detection.py) ----------
-WEIGHTS_PATH = os.path.join(PROJECT_ROOT, "yolo11n.pt")  # pretrained, not fine-tuned
+WEIGHTS_PATH = os.path.join(PROJECT_ROOT, "yolo11n.pt")  # pretrained YOLO11n, not fine-tuned
 INPUT_WIDTH = 640  # camera frame is shrunk to this width before YOLO
 DEVICE = "auto"  # "auto" = first NVIDIA GPU if available, else CPU; or "cpu" / "0"
 
@@ -42,7 +39,7 @@ CLASS_CONFIDENCE: Dict[str, float] = {
 }
 
 # ---------- Persistence filter (detection.py) ----------
-# PROVISIONAL: a class is accepted only if it was detected in at least
+# A class is accepted only if it was detected in at least
 # PERSIST_MIN_FRAMES of the last PERSIST_WINDOW_FRAMES processed frames.
 PERSIST_MIN_FRAMES = 3
 PERSIST_WINDOW_FRAMES = 5
@@ -53,7 +50,23 @@ PERSIST_WINDOW_FRAMES = 5
 ZONE_LEFT_END = 1 / 3
 ZONE_RIGHT_START = 2 / 3
 
-# ---------- Voice, App & Logging (integration) ----------
+# ---------- Rule-based class priority (obstacle_analyzer.py & TTS) ----------
+CLASS_PRIORITY: Dict[str, str] = {
+    "person": "high",
+    "chair": "medium",
+    "dining table": "medium",
+    "backpack": "low",
+    "bottle": "low",
+}
+TTS_LABEL_PRIORITIES: Dict[str, str] = {
+    "person": "HIGH",
+    "chair": "NORMAL",
+    "dining table": "NORMAL",
+    "backpack": "LOW",
+    "bottle": "LOW",
+}
+
+# ---------- Voice, App & Logging ----------
 SPEECH_RATE = int(os.environ.get("SPEECH_RATE", "160"))
 SPEECH_VOICE = os.environ.get("SPEECH_VOICE", "zira")
 MIN_GAP_BETWEEN_SPEECH_S = 1.0
@@ -61,25 +74,9 @@ TTS_OBJECT_TTL_S = 2.0
 REPEAT_COOLDOWN_S = 5.0
 LOG_DIR = "logs"
 
-# Legacy pipeline settings (cleaned up in subsequent integration/scope tasks)
-CAM_INDEX = int(os.environ.get(CAMERA_INDEX_ENV, "0"))
-FRAME_WIDTH = int(os.environ.get("FRAME_WIDTH", "1280"))
-FRAME_HEIGHT = int(os.environ.get("FRAME_HEIGHT", "720"))
-FRAME_FPS = 30
-MODEL_PATH = os.environ.get("MODEL_PATH", WEIGHTS_PATH)
-CONF_THRESHOLD = 0.45
-DETECT_EVERY_N_FRAMES = 1
+# Used by ui/dashboard.py zone guide lines
 LEFT_BOUNDARY = ZONE_LEFT_END
 RIGHT_BOUNDARY = ZONE_RIGHT_START
-VERY_CLOSE_HEIGHT_FRAC = 0.65
-NEAR_HEIGHT_FRAC = 0.35
-HIGH_PRIORITY_LABELS = ("person", "bicycle", "car", "motorcycle", "bus", "truck", "train")
-MEDIUM_PRIORITY_LABELS = (
-    "chair", "couch", "bench", "dining table", "potted plant", "bed",
-    "fire hydrant", "stop sign", "traffic light", "suitcase", "backpack",
-)
-STABLE_WINDOW = 5
-STABLE_MIN = 3
 
 
 def snapshot() -> Dict[str, object]:

@@ -11,6 +11,7 @@ from typing import Any, Callable
 
 from src import config
 from modules.tts import (
+    AdapterOptions,
     KIND_OBJECT,
     ConsoleEngine,
     Pyttsx3Engine,
@@ -72,7 +73,14 @@ class VoiceGuidance:
         self._backend_factory = backend_factory
         self._min_gap = config.MIN_GAP_BETWEEN_SPEECH_S if min_gap is None else min_gap
         if speech_config is None:
-            speech_config = SpeechConfig(cooldown_s=config.REPEAT_COOLDOWN_S)
+            speech_config = SpeechConfig(
+                cooldown_s=config.REPEAT_COOLDOWN_S,
+                adapter_options=AdapterOptions(
+                    frame_width=config.INPUT_WIDTH,
+                    labels=config.TARGET_CLASSES,
+                    label_priorities=config.TTS_LABEL_PRIORITIES,
+                ),
+            )
             speech_config.ttl_by_kind[KIND_OBJECT] = config.TTS_OBJECT_TTL_S
         self._speech_config = speech_config
         self._manager: SpeechManager | None = None
