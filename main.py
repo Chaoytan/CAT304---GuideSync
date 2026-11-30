@@ -249,6 +249,7 @@ def main() -> None:
 
                 if status != "ok" or frame is None or frame.frame_id == last_id:
                     if not args.no_ui and last_frame is not None:
+                        spoken_log = voice.manager.spoken_log()
                         view = dashboard.draw(
                             last_frame.image,
                             [],
@@ -257,6 +258,8 @@ def main() -> None:
                             0.0,
                             voice.muted,
                             checkpoint=None,
+                            camera_status=status,
+                            last_message=spoken_log[-1]["text"] if spoken_log else "",
                         )
                         cv2.imshow("GuideSync", view)
                         if not _handle_key(cv2.waitKey(1) & 0xFF, voice, route, None, args.route):
@@ -294,6 +297,7 @@ def main() -> None:
                 ])
 
                 if not args.no_ui:
+                    spoken_log = voice.manager.spoken_log()
                     view = dashboard.draw(
                         frame.image,
                         accepted,
@@ -302,6 +306,8 @@ def main() -> None:
                         dt * 1000,
                         voice.muted,
                         checkpoint=checkpoint,
+                        camera_status=status,
+                        last_message=spoken_log[-1]["text"] if spoken_log else "",
                     )
                     cv2.imshow("GuideSync", view)
                     key = cv2.waitKey(1) & 0xFF
