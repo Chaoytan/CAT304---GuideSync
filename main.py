@@ -21,14 +21,14 @@ import csv
 import os
 import time
 from datetime import datetime
-from typing import Optional
+from typing import Iterable, Optional
 
 import cv2
 
 from src import config
 from src.capture import Camera, Frame, camera_index_from_env
 from src.detection import Detector, PersistenceFilter
-from src.fake_detector import DEMO_LENGTH_S, DEMO_SCENARIO, FakeDetector
+from src.fake_detector import DEMO_LENGTH_S, DEMO_SCENARIO, FakeDetector, Tick
 from modules.direction_checkpoint import MarkerReader, Route
 from modules.lounge import LoungeRoute
 from modules.tts import AdapterOptions, SpeechConfig
@@ -40,10 +40,13 @@ class _SourceCapture:
     """Video/IP-stream adapter matching Camera's start/get_latest/status/stop surface."""
 
     def __init__(self, source: str) -> None:
+        self._raw_source = source
         self._source = int(source) if source.isdigit() else source
+        self._is_file = isinstance(self._source, str) and os.path.exists(self._source)
         self._cap: Optional[cv2.VideoCapture] = None
         self._frame_id = 0
         self.status = "stopped"
+        self.ended = False
 
     def start(self) -> None:
         self._cap = cv2.VideoCapture(self._source)
@@ -53,11 +56,25 @@ class _SourceCapture:
 
     def get_latest(self) -> Optional[Frame]:
         if self._cap is None:
-            return None
+            if not self._is_file and not self.ended:
+                self._cap = cv2.VideoCapture(self._source)
+                if not self._cap.isOpened():
+                    self._cap.release()
+                    self._cap = None
+                    return None
+            else:
+                return None
+
         ok, image = self._cap.read()
         if not ok or image is None:
             self.status = "lost"
+            if self._is_file:
+                self.ended = True
+            else:
+                self._cap.release()
+                self._cap = None
             return None
+
         frame = Frame(self._frame_id, time.monotonic(), image)
         self._frame_id += 1
         self.status = "ok"
@@ -143,26 +160,46 @@ def _build_voice(no_voice: bool) -> VoiceGuidance:
     ).start()
 
 
-def _run_fake(args: argparse.Namespace, voice: VoiceGuidance, persistence: PersistenceFilter, log) -> None:
-    fake = FakeDetector(DEMO_SCENARIO, DEMO_LENGTH_S)
-    for tick in fake.run(realtime=not args.fast):
+def handle_camera_status(status: str, prev_status: str, voice: VoiceGuidance, route=None) -> str:
+    """Cancel queued object cues and announce camera_lost once on ok -> lost."""
+    if status == "lost" and prev_status != "lost":
+        voice.cancel_objects("camera_lost")
+        voice.speak({"type": "system", "event": "camera_lost"})
+        if route is not None:
+            route.reset()
+    return status
+
+
+def run_tick_stream(
+    ticks: Iterable[Tick],
+    voice: VoiceGuidance,
+    persistence: PersistenceFilter,
+    *,
+    fast: bool = False,
+    log=None,
+) -> None:
+    """Process a stream of FakeDetector ticks through persistence and VoiceGuidance."""
+    prev_status = "ok"
+    for tick in ticks:
         t0 = time.perf_counter()
+        prev_status = handle_camera_status(tick.camera_status, prev_status, voice)
         if tick.camera_status != "ok":
-            voice.cancel_objects("camera_lost")
-            voice.speak({"type": "system", "event": "camera_lost"})
             continue
+
         accepted = persistence.update(tick.detections)
         if accepted:
-            voice.speak(accepted, created_at=time.monotonic() if args.fast else None)
-        dt = time.perf_counter() - t0
-        log.writerow([
-            f"{time.time():.3f}",
-            f"{1 / dt:.1f}" if dt > 0 else "0.0",
-            f"{dt * 1000:.0f}",
-            len(accepted),
-            ", ".join(d.class_name for d in accepted),
-            "",
-        ])
+            voice.speak(accepted, created_at=time.monotonic() if fast else None)
+
+        if log is not None:
+            dt = time.perf_counter() - t0
+            log.writerow([
+                f"{time.time():.3f}",
+                f"{1 / dt:.1f}" if dt > 0 else "0.0",
+                f"{dt * 1000:.0f}",
+                len(accepted),
+                ", ".join(d.class_name for d in accepted),
+                "",
+            ])
 
 
 def main() -> None:
@@ -182,7 +219,8 @@ def main() -> None:
 
             if args.fake:
                 print("Running FakeDetector demo scenario. Press Ctrl+C to stop.")
-                _run_fake(args, voice, persistence, log)
+                fake = FakeDetector(DEMO_SCENARIO, DEMO_LENGTH_S)
+                run_tick_stream(fake.run(realtime=not args.fast), voice, persistence, fast=args.fast, log=log)
                 voice.manager.wait_until_idle(5.0)
                 return
 
@@ -191,24 +229,40 @@ def main() -> None:
             cam.start()
             _warm_up(cam, detector)
 
-            fps, last_id = 0.0, -1
+            fps, last_id, prev_status = 0.0, -1, "ok"
+            last_frame = None
             print("Running. Press q in the window (or Ctrl+C) to stop.")
             while True:
                 frame = cam.get_latest()
-                if frame is None or cam.status != "ok":
-                    print("Video source ended or camera lost.")
-                    voice.cancel_objects("camera_lost")
-                    voice.speak({"type": "system", "event": "camera_lost"})
-                    voice.manager.wait_until_idle(3.0)
-                    if route is not None:
-                        route.reset()
-                    break
-                if frame.frame_id == last_id:
-                    time.sleep(0.005)
-                    continue
-                last_id = frame.frame_id
+                status = cam.status
+                prev_status = handle_camera_status(status, prev_status, voice, route)
 
+                if getattr(cam, "ended", False):
+                    print("Video file ended.")
+                    voice.manager.wait_until_idle(3.0)
+                    break
+
+                if status != "ok" or frame is None or frame.frame_id == last_id:
+                    if not args.no_ui and last_frame is not None:
+                        view = dashboard.draw(
+                            last_frame.image,
+                            [],
+                            None,
+                            fps,
+                            0.0,
+                            voice.muted,
+                            checkpoint=None,
+                        )
+                        cv2.imshow("GuideSync", view)
+                        if not _handle_key(cv2.waitKey(1) & 0xFF, voice, route, None, args.route):
+                            break
+                    time.sleep(0.02 if status != "ok" else 0.005)
+                    continue
+
+                last_id = frame.frame_id
+                last_frame = frame
                 t0 = time.perf_counter()
+
                 checkpoint = route.observe(reader.read(frame.image)) if route is not None and reader is not None else None
                 if checkpoint and checkpoint.get("text"):
                     voice.speak(checkpoint, created_at=frame.timestamp)
