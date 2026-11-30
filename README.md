@@ -1,7 +1,9 @@
 # CAT304 - GuideSync
-CAT304 Project - An AI-Assisted Navigation System for People with Visual Impairments.
+CAT304 feasibility study of a low-cost camera-and-voice interface for people with visual impairments. It is **not** a safe navigation aid.
 
-Pipeline: camera -> object detection (YOLO) -> obstacle analysis & optional ArUco checkpoint/route -> priority TTS (`modules/tts`).
+Pipeline: camera (`src/capture.py`) -> YOLO11n detection & persistence filter (`src/detection.py`) -> five-class priority (`modules/obstacle_analyzer.py`) & optional ArUco checkpoint/route (`modules/direction_checkpoint.py`) -> priority TTS (`modules/tts`).
+
+Only YOLO11n is machine learning; persistence filtering, priority rules, ArUco checkpoint matching (classical CV), and speech selection are rule-based.
 
 ## Setup
 ```powershell
@@ -13,10 +15,10 @@ python -m pip install -r requirements-gpu.txt      # optional: tested CUDA 13.2 
 
 ## Run
 ```powershell
-set CAM_INDEX=1                               # find yours with: python scripts\find_cam.py
-python main.py                                # full obstacle pipeline, live camera
-python main.py --source demo.mp4 --no-voice   # video file, print instead of speak
-python main.py --mock --no-voice              # no YOLO needed
+$env:CAM_INDEX = "1"                          # find yours with: python scripts\find_cam.py
+python main.py                                # live camera (YOLO11n)
+python main.py --source "http://...:8080/video"  # IP camera stream or video file
+python main.py --fake --no-voice              # FakeDetector scenario (no camera/YOLO)
 python main.py --route basic                  # obstacle + 3-marker ArUco route guidance
 python main.py --route lounge                 # obstacle + 6-marker branching lounge route
 
@@ -25,7 +27,7 @@ python -m scripts.checkpoint_demo --lounge    # Module 2 branching lounge route 
 python -m modules.tts --engine console        # Module 3 interactive TTS demo (no audio)
 python -m scripts.tts_replay                  # Module 3 baseline vs suppression replay
 ```
-Keys in the `main.py` preview window:
+Keys in the `main.py` debug preview window (wearer hears speech only):
 - `q`: quit
 - `m`: mute/unmute (pause/resume routine speech)
 - `v`: repeat last spoken message
@@ -34,7 +36,7 @@ Keys in the `main.py` preview window:
 
 Each `main.py` run writes a CSV (`time`, `fps`, `latency_ms`, `n_detections`, `message`, `checkpoint_status`) to `logs/`.
 
-Camera test scripts (read `CAM_INDEX`): `scripts/find_cam.py`, `scripts/preview.py`, `scripts/fps_test.py`, `scripts/marker_test.py`, `scripts/checkpoint_demo.py`.
+Camera & detector scripts (read `CAM_INDEX`): `scripts/find_cam.py`, `scripts/preview.py`, `scripts/fps_test.py`, `scripts/marker_test.py`, `scripts/run_detector.py`, `scripts/fake_demo.py`, `scripts/checkpoint_demo.py`.
 
 ## Tests
 ```powershell
@@ -44,22 +46,17 @@ Camera test scripts (read `CAM_INDEX`): `scripts/find_cam.py`, `scripts/preview.
 ## Project layout
 | Path | Purpose |
 |---|---|
-| `src/` | Module 1 YOLO11n detector, threaded camera capture, persistence filter, fake detector, evaluation, overlay |
-| `modules/camera.py`, `modules/detection.py` | Pipeline camera wrapper & YOLO/Mock detector |
-| `modules/obstacle_analyzer.py` | Direction, proximity heuristic, priority, stability and repeat filtering |
+| `src/` | Module 1 YOLO11n detector, threaded camera capture, persistence filter, fake detector, evaluation, overlay, central `src/config.py` |
+| `modules/obstacle_analyzer.py` | Rule-based priority helper restricted to the five target classes |
 | `modules/direction_checkpoint.py`, `modules/lounge.py` | ArUco checkpoint reader, linear & branching route state machines |
 | `modules/routes/route.json`, `modules/routes/lounge.json` | Checkpoint and lounge route cue configurations |
 | `modules/voice_guidance.py`, `modules/tts/` | Thread-safe priority TTS queue, cooldown suppression, staleness check, `pyttsx3` Zira engine |
-| `main.py`, `ui/dashboard.py`, `config.py` | Pipeline integration, preview overlay, logging, central config |
+| `main.py`, `ui/dashboard.py` | Pipeline integration, team debug overlay, logging |
 | `scripts/`, `sample_data/` | Camera diagnostics, detector evaluation/demos, checkpoint demo, TTS replay & sample sequence |
 | `tests/` | Unit and integration tests for all modules and UI |
 | `docs/` | Detailed Module 2 checkpoint & Module 3 TTS guides |
 
-## Shared interfaces
-- Detection: `{"label": "person", "confidence": 0.91, "bbox": [x1, y1, x2, y2]}` (pixels).
-- Decision: `{"message": "Person ahead, very close", "direction": "centre", "priority": "high", "label": "person", "proximity": "very close"}`.
-
 ## Notes
 - Tested on Windows, Python 3.12.
-- Distance is estimated from bounding-box height only; a single camera cannot measure real distance, so treat it as experimental.
-- Model weights (`*.pt`) are git-ignored; `ultralytics` downloads `yolov8n.pt` on first run.
+- **Model & classes:** Pretrained `yolo11n.pt` (git-ignored, placed in repo root) restricted to five classes: `person`, `chair`, `backpack`, `bottle`, `dining table`.
+- **No distance claims:** Messages report object and horizontal zone only (e.g., `Chair, centre of view.`).
