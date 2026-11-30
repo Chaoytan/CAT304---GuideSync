@@ -4,7 +4,7 @@ Interface (agreed with the team):
     detect(frame) -> list of {"label": str, "confidence": float, "bbox": [x1, y1, x2, y2]}
 bbox is in pixels: top-left and bottom-right corners.
 """
-import config
+from src import config
 
 
 class YoloDetector:

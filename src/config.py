@@ -53,6 +53,34 @@ PERSIST_WINDOW_FRAMES = 5
 ZONE_LEFT_END = 1 / 3
 ZONE_RIGHT_START = 2 / 3
 
+# ---------- Voice, App & Logging (integration) ----------
+SPEECH_RATE = int(os.environ.get("SPEECH_RATE", "160"))
+SPEECH_VOICE = os.environ.get("SPEECH_VOICE", "zira")
+MIN_GAP_BETWEEN_SPEECH_S = 1.0
+TTS_OBJECT_TTL_S = 2.0
+REPEAT_COOLDOWN_S = 5.0
+LOG_DIR = "logs"
+
+# Legacy pipeline settings (cleaned up in subsequent integration/scope tasks)
+CAM_INDEX = int(os.environ.get(CAMERA_INDEX_ENV, "0"))
+FRAME_WIDTH = int(os.environ.get("FRAME_WIDTH", "1280"))
+FRAME_HEIGHT = int(os.environ.get("FRAME_HEIGHT", "720"))
+FRAME_FPS = 30
+MODEL_PATH = os.environ.get("MODEL_PATH", WEIGHTS_PATH)
+CONF_THRESHOLD = 0.45
+DETECT_EVERY_N_FRAMES = 1
+LEFT_BOUNDARY = ZONE_LEFT_END
+RIGHT_BOUNDARY = ZONE_RIGHT_START
+VERY_CLOSE_HEIGHT_FRAC = 0.65
+NEAR_HEIGHT_FRAC = 0.35
+HIGH_PRIORITY_LABELS = ("person", "bicycle", "car", "motorcycle", "bus", "truck", "train")
+MEDIUM_PRIORITY_LABELS = (
+    "chair", "couch", "bench", "dining table", "potted plant", "bed",
+    "fire hydrant", "stop sign", "traffic light", "suitcase", "backpack",
+)
+STABLE_WINDOW = 5
+STABLE_MIN = 3
+
 
 def snapshot() -> Dict[str, object]:
     """Return all settings as a dictionary, to save with each run's results."""

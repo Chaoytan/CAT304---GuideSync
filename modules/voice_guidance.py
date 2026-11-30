@@ -9,7 +9,7 @@ from __future__ import annotations
 import time
 from typing import Any, Callable
 
-import config
+from src import config
 from modules.tts import (
     KIND_OBJECT,
     ConsoleEngine,

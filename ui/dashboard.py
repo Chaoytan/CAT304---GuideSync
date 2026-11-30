@@ -1,7 +1,7 @@
 """Live preview overlay (OpenCV window, no extra dependencies)."""
 import cv2
 
-import config
+from src import config
 from modules.obstacle_analyzer import get_priority
 
 PRIORITY_COLOURS = {  # BGR

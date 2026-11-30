@@ -1,6 +1,6 @@
 import unittest
 
-import config
+from src import config
 from modules.obstacle_analyzer import (
     ObstacleAnalyzer, get_direction, get_priority, get_proximity, build_message,
 )

@@ -22,7 +22,7 @@ from datetime import datetime
 
 import cv2
 
-import config
+from src import config
 from modules.camera import Camera
 from modules.detection import MockDetector, YoloDetector
 from modules.direction_checkpoint import MarkerReader, Route

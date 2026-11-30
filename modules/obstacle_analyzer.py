@@ -11,7 +11,7 @@ measure real distance, so treat it as experimental.
 import time
 from collections import deque
 
-import config
+from src import config
 
 PRIORITY_RANK = {"high": 3, "medium": 2, "low": 1}
 PROXIMITY_RANK = {"far": 0, "near": 1, "very close": 2}
