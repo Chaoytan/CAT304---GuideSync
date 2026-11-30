@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 import json
 import unittest
 
@@ -16,6 +17,29 @@ from modules.tts import (
 
 def texts(raw, opts=None):
     return [m.text for m in normalize(raw, opts)]
+
+
+@dataclass
+class DetectorRecord:
+    """Same fields as the detector's record; defined here so TTS never imports that module."""
+
+    frame_id: int
+    timestamp: float
+    class_name: str
+    confidence: float
+    box_xyxy: tuple
+    zone: str
+
+
+def _det(cls="chair", zone="right", ts=123.4, box=(500.0, 100.0, 600.0, 300.0)):
+    return DetectorRecord(
+        frame_id=7,
+        timestamp=ts,
+        class_name=cls,
+        confidence=0.82,
+        box_xyxy=box,
+        zone=zone,
+    )
 
 
 class TestTtsAdapters(unittest.TestCase):
@@ -63,12 +87,12 @@ class TestTtsAdapters(unittest.TestCase):
         ]
         self.assertEqual(texts(dets), ["Two people, left of view.", "Chair, left of view."])
 
-    def test_mixed_positions_drop_position(self):
+    def test_chairs_in_different_zones_name_every_zone(self):
         dets = [
             {"label": "chair", "confidence": 0.9, "bbox": [10, 0, 50, 50], "frame_width": 600},
             {"label": "chair", "confidence": 0.9, "bbox": [500, 0, 560, 50], "frame_width": 600},
         ]
-        self.assertEqual(texts(dets), ["Two chairs in view."])
+        self.assertEqual(texts(dets), ["Two chairs, left and right of view."])
 
     def test_min_confidence_and_label_filter(self):
         dets = [
@@ -208,6 +232,90 @@ class TestTtsAdapters(unittest.TestCase):
             Priority.parse("nonsense")
         with self.assertRaises(ValueError):
             Priority.parse(99)
+
+    def test_detector_dataclass_uses_zone(self):
+        (m,) = normalize(_det(zone="right"))
+        self.assertEqual(m.text, "Chair, right of view.")
+        self.assertEqual(normalize(_det(zone="left"))[0].text, "Chair, left of view.")
+        self.assertEqual(normalize(_det(zone="centre"))[0].text, "Chair, centre of view.")
+
+    def test_detector_dict_with_box_xyxy_and_zone(self):
+        raw = {"class_name": "bottle", "confidence": 0.7, "box_xyxy": (0, 0, 10, 10), "zone": "centre"}
+        self.assertEqual(texts(raw), ["Bottle, centre of view."])
+
+    def test_zone_wins_over_box(self):
+        d = _det(zone="left", box=(500.0, 100.0, 600.0, 300.0))
+        self.assertEqual(texts(d, AdapterOptions(frame_width=640)), ["Chair, left of view."])
+        raw = {"class_name": "chair", "confidence": 0.8, "box_xyxy": (500, 0, 600, 50), "frame_width": 640, "zone": "left"}
+        self.assertEqual(texts(raw), ["Chair, left of view."])
+
+    def test_zone_is_case_insensitive_and_accepts_center(self):
+        self.assertEqual(texts(_det(zone="CENTER")), ["Chair, centre of view."])
+        self.assertEqual(texts({"label": "chair", "confidence": 0.9, "zone": " Left "}), ["Chair, left of view."])
+
+    def test_invalid_zone_falls_back_to_box_or_in_view(self):
+        self.assertEqual(texts(_det(zone="middle")), ["Chair in view."])
+        self.assertEqual(texts(_det(zone="middle"), AdapterOptions(frame_width=640)), ["Chair, right of view."])
+        self.assertEqual(texts(_det(zone=None)), ["Chair in view."])
+
+    def test_box_xyxy_fallback_without_zone(self):
+        raw = {"class_name": "person", "confidence": 0.9, "box_xyxy": (10, 0, 50, 90), "frame_width": 640}
+        self.assertEqual(texts(raw), ["Person, left of view."])
+
+    def test_timestamp_becomes_created_at(self):
+        (m,) = normalize(_det(ts=123.4))
+        self.assertEqual(m.created_at, 123.4)
+        (m2,) = normalize({"label": "chair", "confidence": 0.9, "timestamp": 55.5})
+        self.assertEqual(m2.created_at, 55.5)
+
+    def test_group_uses_earliest_timestamp(self):
+        msgs = normalize([_det(ts=10.5), _det(ts=10.2), _det(ts=10.9)])
+        self.assertEqual(len(msgs), 1)
+        self.assertEqual(msgs[0].text, "Three chairs, right of view.")
+        self.assertEqual(msgs[0].created_at, 10.2)
+
+    def test_missing_or_bad_timestamp_leaves_created_at_none(self):
+        self.assertIsNone(normalize({"label": "chair", "confidence": 0.9})[0].created_at)
+        self.assertIsNone(normalize({"label": "chair", "confidence": 0.9, "timestamp": "n/a"})[0].created_at)
+
+    def test_two_chairs_in_different_zones_name_both_zones(self):
+        self.assertEqual(texts([_det(zone="left"), _det(zone="right")]), ["Two chairs, left and right of view."])
+        self.assertEqual(texts([_det(zone="right"), _det(zone="left")]), ["Two chairs, left and right of view."])
+        self.assertEqual(texts([_det(zone="left"), _det(zone="centre")]), ["Two chairs, left and centre of view."])
+        self.assertEqual(texts([_det(zone="centre"), _det(zone="right")]), ["Two chairs, centre and right of view."])
+
+    def test_chairs_in_all_three_zones(self):
+        got = texts([_det(zone="right"), _det(zone="left"), _det(zone="centre")])
+        self.assertEqual(got, ["Three chairs, left, centre and right of view."])
+
+    def test_more_chairs_than_zones(self):
+        got = texts([_det(zone="left"), _det(zone="left"), _det(zone="right")])
+        self.assertEqual(got, ["Three chairs, left and right of view."])
+
+    def test_group_with_one_unknown_zone_says_in_view(self):
+        unknown = {"class_name": "chair", "confidence": 0.8}
+        self.assertEqual(texts([_det(zone="left"), unknown]), ["Two chairs in view."])
+
+    def test_position_in_key_uses_all_zones(self):
+        opts = AdapterOptions(position_in_key=True)
+        (m,) = normalize([_det(zone="left"), _det(zone="right")], opts)
+        self.assertEqual(m.effective_key, "obj:chair:left+right")
+
+    def test_detector_list_of_mixed_classes(self):
+        got = texts([_det("person", "left"), _det("dining table", "centre"), _det("backpack", "right")])
+        self.assertEqual(got, ["Person, left of view.", "Dining table, centre of view.", "Backpack, right of view."])
+
+    def test_ungrouped_detections_each_get_a_message(self):
+        opts = AdapterOptions(group_detections=False)
+        msgs = normalize([_det(zone="left"), _det(zone="left"), _det("bottle", "right")], opts)
+        self.assertEqual([m.text for m in msgs], ["Chair, left of view.", "Chair, left of view.", "Bottle, right of view."])
+        self.assertEqual(msgs[0].effective_key, msgs[1].effective_key)
+
+    def test_detector_labels_pass_through_when_filters_are_none(self):
+        opts = AdapterOptions()
+        self.assertIsNone(opts.min_confidence)
+        self.assertIsNone(opts.labels)
+        self.assertEqual(texts(_det("dining table", "right"), opts), ["Dining table, right of view."])
 
 
 if __name__ == "__main__":

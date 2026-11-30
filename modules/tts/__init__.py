@@ -34,10 +34,17 @@ from .message import (
 
 def create_manager(engine: str = "pyttsx3", config: "SpeechConfig | None" = None,
                    rate: "int | None" = 160, volume: "float | None" = None,
-                   voice: "str | None" = "zira", **kwargs) -> SpeechManager:
-    """Convenience factory. engine: "pyttsx3" (real voice), "console" (print only) or "fake"."""
+                   voice: "str | None" = "zira", recreate_on_interrupt: bool = False,
+                   **kwargs) -> SpeechManager:
+    """Convenience factory. engine: "pyttsx3" (real voice), "console" (print only) or "fake".
+
+    recreate_on_interrupt=False (default) keeps the pyttsx3 engine after an interruption, so the
+    failure notice starts fast (measured 0.1 s vs 2.3 s with a rebuild). Use True only if speech
+    gets stuck after interrupts on your machine; python -m scripts.tts_stress_interrupt checks this.
+    """
     if engine == "pyttsx3":
-        eng: SpeechEngine = Pyttsx3Engine(rate=rate, volume=volume, voice=voice)
+        eng: SpeechEngine = Pyttsx3Engine(rate=rate, volume=volume, voice=voice,
+                                          recreate_on_interrupt=recreate_on_interrupt)
         eng.check()  # fail fast at start-up if there is no voice / library
     elif engine == "console":
         eng = ConsoleEngine()

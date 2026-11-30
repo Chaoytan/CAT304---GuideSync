@@ -11,6 +11,8 @@ Type anything at the prompt. Commands start with "/":
   /json {"text": "Hi", "priority": "high"}    any dict/JSON the adapters understand
   /repeat  /summary        the user-request controls
   /pause   /resume
+  /lat                     submit -> speech-start time of the last 5 spoken messages
+  /trace                   timeline of the last events (where did the delay come from?)
   /stats   /log FILE.csv
   /quit
 
@@ -38,18 +40,22 @@ def _print_results(results) -> None:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="modules.tts", description="GuideSync TTS demo")
     p.add_argument("--engine", default="pyttsx3", choices=["pyttsx3", "console"])
-    p.add_argument("--rate", type=int, default=160, help="words per minute (default ~200)")
+    p.add_argument("--rate", type=int, default=160, help="words per minute (default 160)")
     p.add_argument("--volume", type=float, default=None, help="0.0-1.0")
-    p.add_argument("--voice", default="zira", help="substring of voice name, e.g. zira")
+    p.add_argument("--voice", default="zira", help="substring of voice name (default zira)")
     p.add_argument("--cooldown", type=float, default=5.0)
     p.add_argument("--object-ttl", type=float, default=2.0)
     p.add_argument("--no-suppression", action="store_true", help="baseline: announce every detection")
+    p.add_argument("--recreate", action="store_true",
+                   help="rebuild the speech engine after an interrupt (slower; only if speech gets stuck)")
+    p.add_argument("--no-recreate", action="store_true", help="(default, kept for compatibility)")
     args = p.parse_args(argv)
 
     cfg = SpeechConfig(cooldown_s=args.cooldown, suppression=not args.no_suppression)
     cfg.ttl_by_kind["object"] = args.object_ttl
     try:
-        tts = create_manager(args.engine, cfg, rate=args.rate, volume=args.volume, voice=args.voice)
+        tts = create_manager(args.engine, cfg, rate=args.rate, volume=args.volume, voice=args.voice,
+                             recreate_on_interrupt=args.recreate and not args.no_recreate)
     except ImportError as exc:
         print(f"ERROR: {exc}")
         return 2
@@ -121,6 +127,26 @@ def main(argv=None) -> int:
                 elif cmd == "resume":
                     tts.resume()
                     print("  resumed")
+                elif cmd == "lat":
+                    # submit -> speech onset for the last few spoken messages (the 2 s target)
+                    for e in tts.spoken_log()[-5:]:
+                        print(f"  {e['latency_s']:.2f} s  {e['text']!r}")
+                    timing = getattr(tts.engine, "last_timing", None)
+                    if timing:
+                        print("  last message, where the time went (seconds): "
+                              + ", ".join(f"{k}={v:.2f}" for k, v in timing.items()))
+                        print("    engine_init = starting the voice engine, properties = rate/voice setup,")
+                        print("    start_delay = from handing text to Windows until sound starts")
+                elif cmd == "trace":
+                    # timeline of the last events, seconds from the first one shown
+                    log = tts.get_log()[-14:]
+                    base = log[0]["t"] if log else 0.0
+                    for e in log:
+                        extra = ""
+                        if e["event"] == "spoken" and "onset" in e:
+                            extra = f"   (sound started at t={e['onset'] - base:.2f}, ended t={e['end'] - base:.2f})"
+                        print(f"  t={e['t'] - base:6.2f}  {e['event']:<12} {e.get('reason', ''):<12} "
+                              f"{e.get('text', '')!r}{extra}")
                 elif cmd == "stats":
                     print(json.dumps(tts.stats(), indent=2))
                 elif cmd == "log":

@@ -130,13 +130,14 @@ class Pyttsx3Engine(SpeechEngine):
     rate     words per minute (pyttsx3 default is about 200)
     volume   0.0 - 1.0
     voice    substring of a voice id / name (e.g. "zira", "david", "english")
-    recreate_on_interrupt   rebuild the engine after an interruption. Slightly slower
-                            (~0.1-0.3 s) but avoids known pyttsx3 'stuck after stop()'
-                            problems on some systems.
+    recreate_on_interrupt   rebuild the engine after an interruption. Default False: on the
+                            team laptop rebuilding made the failure notice start ~2.3 s late
+                            (0.1 s without it). Set True only if speech gets stuck/silent after
+                            interrupts on some machine (run stress_interrupt.py to check).
     """
 
     def __init__(self, rate: Optional[int] = None, volume: Optional[float] = None,
-                 voice: Optional[str] = None, recreate_on_interrupt: bool = True,
+                 voice: Optional[str] = None, recreate_on_interrupt: bool = False,
                  max_speak_seconds: float = 30.0) -> None:
         super().__init__()
         self.rate = rate
@@ -149,6 +150,9 @@ class Pyttsx3Engine(SpeechEngine):
         self._thread: Optional[threading.Thread] = None
         self._thread_lock = threading.Lock()
         self._engine: Any = None     # only touched from the engine thread
+        self._applied_key: Any = None   # (rate, volume, voice) already set on the current engine
+        # seconds spent in the last speak(): engine_init, properties, start_delay (say -> sound starts)
+        self.last_timing: Dict[str, float] = {}
 
     # -- public ---------------------------------------------------------------------
     def set_rate(self, rate: Optional[int]) -> None:
@@ -231,6 +235,10 @@ class Pyttsx3Engine(SpeechEngine):
         return eng
 
     def _apply_properties(self, eng: Any) -> None:
+        # Setting the voice makes SAPI5 reload it, and listing voices is slow on some laptops,
+        # so only do this once per engine (and again only if rate/volume/voice are changed).
+        if self._applied_key == (self.rate, self.volume, self.voice):
+            return
         if self.rate is not None:
             eng.setProperty("rate", int(self.rate))
         if self.volume is not None:
@@ -244,8 +252,10 @@ class Pyttsx3Engine(SpeechEngine):
             else:
                 warnings.warn(f"No installed voice matches {self.voice!r}; using the default voice.")
                 self.voice = None  # warn once
+        self._applied_key = (self.rate, self.volume, self.voice)
 
     def _teardown_engine(self) -> None:
+        self._applied_key = None
         eng, self._engine = self._engine, None
         if eng is None:
             return
@@ -257,13 +267,18 @@ class Pyttsx3Engine(SpeechEngine):
     def _speak_in_thread(self, text: str, on_start: Optional[Callable[[], None]]) -> bool:
         if self.interrupted:
             return False
+        t0 = time.monotonic()
         eng = self._get_engine()
+        t1 = time.monotonic()
         self._apply_properties(eng)
+        t2 = time.monotonic()
+        self.last_timing = {"engine_init": t1 - t0, "properties": t2 - t1, "start_delay": -1.0}
 
         state = {"started": False, "done": False, "error": None}
 
         def _started(name: Any = None) -> None:
             state["started"] = True
+            self.last_timing["start_delay"] = time.monotonic() - t2
             if on_start:
                 try:
                     on_start()

@@ -105,6 +105,7 @@ def main() -> None:
                     print("Video source ended or camera lost.")
                     voice.cancel_objects("camera_lost")
                     voice.speak({"type": "system", "event": "camera_lost"})
+                    voice.manager.wait_until_idle(3.0)
                     if route is not None:
                         route.reset()
                     break

@@ -20,7 +20,7 @@ it into `main.py`.
 
 No camera, YOLO or OpenCV is needed to test this module. No internet is needed after install.
 
-## 2. How to test it (do these in order)
+## 2. How to test it
 
 From the repository root:
 
@@ -28,12 +28,18 @@ From the repository root:
 # 1. Logic tests, no audio needed
 .\venv\Scripts\python.exe -m unittest discover -s tests -t . -v
 
-# 2. Logic demo with no audio (prints what would be spoken)
-.\venv\Scripts\python.exe -m modules.tts --engine console
+# 2. Text & phrasing check (and optionally --speak for real voice)
+.\venv\Scripts\python.exe -m scripts.tts_check_output
 
-# 3. REAL VOICE check
+# 3. End-to-end detector -> TTS simulation (no camera/YOLO needed)
+.\venv\Scripts\python.exe -m scripts.tts_simulate_detector
+
+# 4. Interactive demo (use --engine console for no audio)
 .\venv\Scripts\python.exe -m modules.tts
 tts> /check
+
+# 5. Interruption stress test (checks camera-lost interrupt latency)
+.\venv\Scripts\python.exe -m scripts.tts_stress_interrupt
 ```
 
 At the `tts>` prompt:
@@ -45,38 +51,35 @@ At the `tts>` prompt:
 - `/sys camera_lost` — interrupts routine speech and says the failure notice
 - `/repeat`, `/summary` — bypass cooldown and jump the queue
 - `/pause`, `/resume` — pause/resume routine announcements
+- `/lat`, `/trace` — inspect submission-to-onset latency and event timeline
 - `/log run1.csv` — export event log (with latency)
 
-Extra options: `--rate 160 --volume 0.9 --voice zira --cooldown 5 --object-ttl 2 --no-suppression`.
+Extra options: `--rate 160 --volume 0.9 --voice zira --cooldown 5 --object-ttl 2 --no-suppression --recreate`.
 
 **Baseline vs. suppression comparison**:
 ```powershell
 .\venv\Scripts\python.exe -m scripts.tts_replay sample_data/tts_sequence.jsonl
 ```
 
-## 3. Pipeline & programmatic usage
+## 3. Input from Object Detection & Pipeline
+Detector `Detection` records (dicts or objects) are read by field name:
+- `class_name` / `label` → spoken object label (multi-zone groups say `"Two chairs, left and right of view."`)
+- `zone` / `position` (`left`, `centre`/`center`, `right`) → **wins over bounding box**; falls back to `box_xyxy`/`bbox` + `frame_width` if missing/invalid
+- `timestamp` (`time.monotonic()` of the camera frame) → becomes `Message.created_at` so staleness (2 s) and logged latency count from capture time
 - `modules/voice_guidance.py` wraps `SpeechManager` in `VoiceGuidance`, used directly by `main.py` (with `--route basic` / `--route lounge` forwarding Module 2 cues as `KIND_ROUTE` `HIGH`-priority speech, `v` repeat, `s` summary, `m` mute/pause).
-- Direct usage:
-```python
-from modules.tts import create_manager, SpeechConfig, AdapterOptions
-
-tts = create_manager("pyttsx3", rate=160, voice="zira")
-tts.submit("Hello")
-tts.submit({"label": "chair", "confidence": 0.9, "bbox": [100, 50, 300, 400], "frame_width": 640})
-tts.submit({"type": "marker", "marker_id": 1, "name": "Junction A", "route_text": "The planned route continues left."})
-tts.submit({"type": "system", "event": "camera_lost"})
-tts.close()
-```
 
 ## 4. Files
 ```
-modules/tts/message.py    Message + Priority
-modules/tts/adapters.py   any input -> Messages (includes ObstacleAnalyzer & Module 2 event dicts)
-modules/tts/engine.py     Pyttsx3Engine (own thread, interruptible), ConsoleEngine, FakeEngine
-modules/tts/manager.py    SpeechManager (rules, queue, log, stats)
-modules/tts/__main__.py   interactive demo
-modules/voice_guidance.py VoiceGuidance facade used by main.py
-scripts/tts_replay.py     baseline vs suppression comparison
+modules/tts/message.py            Message + Priority
+modules/tts/adapters.py           any input -> Messages (includes ObstacleAnalyzer, detector zone/timestamp & Module 2 events)
+modules/tts/engine.py             Pyttsx3Engine (own thread, interruptible, cached voice/rate setup), ConsoleEngine, FakeEngine
+modules/tts/manager.py            SpeechManager (rules, queue, log, stats)
+modules/tts/__main__.py           interactive demo (/check, /lat, /trace, ...)
+modules/voice_guidance.py         VoiceGuidance facade used by main.py
+scripts/tts_check_output.py       phrasing verification
+scripts/tts_simulate_detector.py  detector -> TTS simulation
+scripts/tts_stress_interrupt.py   interrupt latency stress test
+scripts/tts_replay.py             baseline vs suppression comparison
 sample_data/tts_sequence.jsonl
 tests/test_tts_adapters.py, tests/test_tts_manager.py, tests/test_tts_engine.py
 ```

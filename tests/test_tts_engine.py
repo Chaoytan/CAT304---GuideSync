@@ -136,6 +136,34 @@ class TestPyttsx3Engine(unittest.TestCase):
                 eng.speak("x")
             eng.shutdown()
 
+    def test_properties_are_applied_once_not_on_every_sentence(self):
+        with patch.dict(sys.modules, {"pyttsx3": self.fake_mod}):
+            eng = Pyttsx3Engine(rate=150, voice="zira")
+            calls = []
+            orig = FakePyttsx3Engine.setProperty
+            FakePyttsx3Engine.setProperty = lambda self_e, n, v: (calls.append(n), orig(self_e, n, v))[1]
+            try:
+                eng.speak("one")
+                eng.speak("two")
+                eng.speak("three")
+                self.assertEqual(calls.count("voice"), 1)
+                self.assertEqual(calls.count("rate"), 1)
+                eng.set_rate(120)
+                eng.speak("four")
+                self.assertEqual(calls.count("rate"), 2)
+                self.assertEqual(calls.count("voice"), 2)
+            finally:
+                FakePyttsx3Engine.setProperty = orig
+                eng.shutdown()
+
+    def test_last_timing_is_recorded(self):
+        with patch.dict(sys.modules, {"pyttsx3": self.fake_mod}):
+            eng = Pyttsx3Engine()
+            eng.speak("hello")
+            self.assertEqual(set(eng.last_timing), {"engine_init", "properties", "start_delay"})
+            self.assertGreaterEqual(eng.last_timing["start_delay"], 0)
+            eng.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

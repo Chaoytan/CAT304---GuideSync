@@ -269,6 +269,35 @@ class TestTtsManager(unittest.TestCase):
         self.assertIn("spoken", seen)
         self.assertEqual(eng.spoken, ["hi"])
 
+    def test_old_detector_timestamp_is_rejected_as_stale(self):
+        eng, m = make()
+        with m:
+            r = m.submit({"class_name": "chair", "confidence": 0.8, "zone": "right", "timestamp": time.monotonic() - 5})[0]
+            self.assertEqual((r.accepted, r.reason), (False, "expired"))
+        self.assertEqual(eng.spoken, [])
+
+    def test_fresh_detector_timestamp_is_spoken_and_latency_counts_from_frame(self):
+        eng, m = make()
+        with m:
+            m.submit({"class_name": "chair", "confidence": 0.8, "zone": "right", "timestamp": time.monotonic() - 0.3})
+            self.assertTrue(m.wait_until_idle(2))
+            (event,) = m.spoken_log()
+        self.assertEqual(eng.spoken, ["Chair, right of view."])
+        self.assertGreaterEqual(event["latency_s"], 0.3)
+
+    def test_explicit_created_at_overrides_detector_timestamp(self):
+        eng, m = make()
+        with m:
+            now = time.monotonic()
+            res = m.submit(
+                {"class_name": "chair", "confidence": 0.8, "zone": "right", "timestamp": now - 5},
+                created_at=now,
+            )[0]
+            self.assertTrue(res.accepted)
+            self.assertEqual(res.message.created_at, now)
+            m.wait_until_idle(2)
+        self.assertEqual(eng.spoken, ["Chair, right of view."])
+
 
 if __name__ == "__main__":
     unittest.main()
