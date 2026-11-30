@@ -1,8 +1,11 @@
+# Base dependencies (works on any Windows/CPU machine; use requirements-gpu.txt for CUDA 13.2)
 comtypes==1.4.17
+matplotlib==3.11.2
 numpy==2.5.4
 opencv-python==5.0.0.93
-psutil
+pillow==13.0.0
+psutil==7.2.2
 pypiwin32==223
 pyttsx3==2.99
 pywin32==312
-ultralytics
+ultralytics==8.4.197

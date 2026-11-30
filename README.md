@@ -7,7 +7,8 @@ Pipeline: camera -> object detection (YOLO) -> obstacle analysis & optional ArUc
 ```powershell
 python -m venv venv
 .\venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt          # CPU / general install
+python -m pip install -r requirements-gpu.txt      # optional: tested CUDA 13.2 PyTorch build
 ```
 
 ## Run
