@@ -190,6 +190,42 @@ def add_counts(counts: Dict[str, ClassCounts], result: ImageResult) -> None:
         counts[t.class_name].fn += 1
 
 
+def box_height(box_xyxy: tuple) -> float:
+    """Height of a box in pixels."""
+    return box_xyxy[3] - box_xyxy[1]
+
+
+def is_near(truth: GroundTruth, min_heights: Dict[str, float]) -> bool:
+    """A labelled object is 'near' if its box is at least its class's minimum height."""
+    return box_height(truth.box_xyxy) >= min_heights[truth.class_name]
+
+
+def add_near_far_counts(
+    near: Dict[str, ClassCounts],
+    far: Dict[str, ClassCounts],
+    result: ImageResult,
+    min_heights: Dict[str, float],
+) -> None:
+    """Split one image's result into near and far objects (supplementary analysis).
+
+    Matching is done once on all objects (as for the official result); this
+    only sorts the outcome:
+    - a match counts as TP for near or far, by the labelled box's height;
+    - a missed object counts as FN for near or far, the same way;
+    - every false positive counts against the NEAR result. This is the
+      conservative choice: a false alarm is a false alarm wherever it is.
+    Precision is therefore only meaningful for near objects.
+    """
+    for m in result.matches:
+        target = near if is_near(m.truth, min_heights) else far
+        target[m.truth.class_name].tp += 1
+    for t in result.false_negatives:
+        target = near if is_near(t, min_heights) else far
+        target[t.class_name].fn += 1
+    for det, _ in result.false_positives:
+        near[det.class_name].fp += 1
+
+
 def overall(counts: Dict[str, ClassCounts]) -> ClassCounts:
     """Sum of all classes (micro-average)."""
     total = ClassCounts()

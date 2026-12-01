@@ -9,7 +9,7 @@ the development images, and fixed before the held-out test set is used.
 """
 
 import os
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -39,6 +39,23 @@ CLASS_CONFIDENCE: Dict[str, float] = {
     "backpack": 0.10,  # dev precision 0.73 (47/64), recall 0.28 (47/165)
     "bottle": 0.15,  # dev precision 0.93 (90/97), recall 0.59 (90/153)
     "dining table": 0.10,  # dev precision 0.93 (37/40), recall 0.38 (37/97)
+}
+
+# ---------- Near-objects analysis (evaluate.py --near) ----------
+# Supplementary result approved by the supervisor (1 Dec 2026): objects
+# "within about 3 m", decided by labelled box height. Each value is the
+# smallest box height (pixels, in the 640-wide frame YOLO sees) of that
+# class placed 3 m from the camera, from the 3 m reference photos
+# (scripts/measure_near.py). None = not measured yet. Fix before the test run.
+# Measured 1 Dec 2026 in the corridor: 75 sharp reference photos (13 blurred
+# removed), one object per photo, about 3 m from the camera. Fixed before the
+# held-out test run.
+NEAR_MIN_BOX_HEIGHT: Dict[str, Optional[float]] = {
+    "person": 151.3,  # 17 boxes, 151.3 to 193.3 px
+    "chair": 112.3,  # 15 boxes, 112.3 to 116.7 px
+    "backpack": 26.0,  # 25 boxes, 26.0 to 56.7 px (lying flat vs upright)
+    "bottle": 30.0,  # 11 boxes, 30.0 to 38.3 px
+    "dining table": 88.7,  # 6 boxes, 88.7 to 92.0 px
 }
 
 # ---------- Persistence filter (detection.py) ----------

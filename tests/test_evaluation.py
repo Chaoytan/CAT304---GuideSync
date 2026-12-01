@@ -14,8 +14,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from detection_types import Detection  # noqa: E402
 from evaluation import (  # noqa: E402
-    ClassCounts, GroundTruth, add_counts, format_ratio, iou, load_yolo_labels,
-    match_image, overall,
+    ClassCounts, GroundTruth, add_counts, add_near_far_counts, format_ratio, iou, is_near,
+    load_yolo_labels, match_image, overall,
 )
 
 TARGETS = ("person", "chair", "backpack", "bottle", "dining table")
@@ -88,6 +88,28 @@ class CountTests(unittest.TestCase):
     def test_format_ratio(self) -> None:
         self.assertEqual(format_ratio(17, 20), "0.85 (17/20)")
         self.assertEqual(format_ratio(0, 0), "n/a (0/0)")
+
+
+class NearFarTests(unittest.TestCase):
+    """Near = labelled box at least 50 px tall for chair (test value)."""
+
+    def test_split_by_label_height(self) -> None:
+        heights = {c: 50.0 for c in TARGETS}
+        near_chair = GroundTruth("chair", (0, 0, 40, 60))  # 60 px tall -> near
+        far_chair = GroundTruth("chair", (100, 0, 120, 30))  # 30 px tall -> far
+        far_bottle = GroundTruth("bottle", (200, 0, 210, 20))  # missed, far
+        dets = [det("chair", (0, 0, 40, 60)), det("chair", (100, 0, 120, 30)),
+                det("person", (300, 0, 340, 80))]  # person: false positive
+        r = match_image(dets, [near_chair, far_chair, far_bottle])
+        near, far = defaultdict(ClassCounts), defaultdict(ClassCounts)
+        add_near_far_counts(near, far, r, heights)
+        self.assertEqual((near["chair"].tp, far["chair"].tp), (1, 1))
+        self.assertEqual((near["bottle"].fn, far["bottle"].fn), (0, 1))
+        self.assertEqual(near["person"].fp, 1)  # false positives always count as near
+        self.assertEqual(far["person"].fp, 0)
+
+    def test_boundary_counts_as_near(self) -> None:
+        self.assertTrue(is_near(GroundTruth("bottle", (0, 10, 5, 60)), {"bottle": 50.0}))
 
 
 class LabelTests(unittest.TestCase):

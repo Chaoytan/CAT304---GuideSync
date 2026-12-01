@@ -92,7 +92,8 @@ def main() -> None:
     """Check the export, then copy it into data/<set>."""
     parser = argparse.ArgumentParser()
     parser.add_argument("export_dir", help="the unzipped Roboflow export folder")
-    parser.add_argument("--set", choices=("dev", "test"), required=True)
+    parser.add_argument("--set", choices=("dev", "test", "ref3m"), required=True,
+                        help="ref3m = the 3 m reference photos for the near-objects analysis")
     parser.add_argument("--rename", nargs="*", default=[], help="old=new class names")
     args = parser.parse_args()
 
