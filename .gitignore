@@ -9,3 +9,4 @@ marker_*.png
 # Local only, never commit
 CLAUDE.md
 snapshots/
+runs/

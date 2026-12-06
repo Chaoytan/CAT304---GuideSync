@@ -72,17 +72,19 @@ def main() -> None:
     parser.add_argument("--only", default="", help="use only images whose name starts with this")
     parser.add_argument("--input-width", type=int, default=config.INPUT_WIDTH)
     parser.add_argument("--device", default=config.DEVICE)
+    parser.add_argument("--weights", default=config.WEIGHTS_PATH,
+                        help="model weights, e.g. runs/finetune_v1/weights/best.pt")
     args = parser.parse_args()
 
     set_dir = os.path.join(config.PROJECT_ROOT, "data", "dev")  # dev only, never test
     if missing_set_parts(set_dir):
         sys.exit(f"Dev set not found or incomplete: {missing_set_parts(set_dir)}")
-    detector = Detector(input_width=args.input_width, device=args.device)
+    detector = Detector(weights_path=args.weights, input_width=args.input_width, device=args.device)
     detector.thresholds = {c: LOWEST for c in config.TARGET_CLASSES}
     results = collect(set_dir, detector, args.only)
     negatives = sum(1 for _, truths in results if not truths)
     print(f"Dev images: {len(results)} ({negatives} negative), filter '{args.only or 'none'}', "
-          f"input width {detector.input_width}, device {detector.device}")
+          f"input width {detector.input_width}, device {detector.device}\nWeights: {args.weights}")
 
     for class_name in config.TARGET_CLASSES:
         rows: Dict[float, Tuple[int, int, int]] = {t: counts_at(results, class_name, t) for t in THRESHOLDS}
