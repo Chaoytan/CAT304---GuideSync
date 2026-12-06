@@ -88,7 +88,9 @@ def report_lines(
     lines = [
         f"Set: {set_name}, {images} images evaluated ({negatives} negative frames), "
         f"{len(unlabelled)} skipped (no label file)",
-        f"Model: {config.WEIGHTS_PATH} (pretrained YOLO11n), device {device}, "
+        f"Model: {config.WEIGHTS_PATH} "
+        f"({'pretrained' if config.WEIGHTS_PATH == config.PRETRAINED_WEIGHTS_PATH else 'fine-tuned'} "
+        f"YOLO11n), device {device}, "
         f"input width {config.INPUT_WIDTH}",
         f"Thresholds: {config.CLASS_CONFIDENCE}; IoU >= 0.50, one-to-one, class-correct; "
         f"no persistence filter (single images)",
@@ -226,7 +228,8 @@ def main() -> None:
     if args.set == "test":
         total = overall(counts)
         with open(os.path.join(config.PROJECT_ROOT, "logs", "test_runs.txt"), "a", encoding="utf-8") as f:
-            f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}  thresholds {config.CLASS_CONFIDENCE}  "
+            f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}  weights {os.path.basename(config.WEIGHTS_PATH)}  "
+                    f"thresholds {config.CLASS_CONFIDENCE}  "
                     f"near heights {config.NEAR_MIN_BOX_HEIGHT if args.near else 'not used'}  "
                     f"precision {format_ratio(total.tp, total.tp + total.fp)}  "
                     f"recall {format_ratio(total.tp, total.tp + total.fn)}  -> {out_dir}\n")

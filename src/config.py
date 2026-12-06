@@ -22,18 +22,36 @@ CAMERA_LOSS_TIMEOUT_S = 1.0  # no new frame for this long -> status "lost"
 CAMERA_REOPEN_INTERVAL_S = 1.0  # wait between reconnect attempts
 
 # ---------- Detection (detection.py) ----------
-WEIGHTS_PATH = os.path.join(PROJECT_ROOT, "yolo11n.pt")  # pretrained, not fine-tuned
+# Pretrained YOLO11n (COCO). Kept for the baseline and as the starting point
+# for fine-tuning (scripts/train.py).
+PRETRAINED_WEIGHTS_PATH = os.path.join(PROJECT_ROOT, "yolo11n.pt")
+# Model used by the system: YOLO11n fine-tuned on our labelled corridor
+# images (approved by the supervisor, 1 Dec 2026). Run runs/finetune_v1:
+# 672 train / 128 val images, best epoch 4 of 24, trained 7 Dec 2026.
+WEIGHTS_PATH = os.path.join(PROJECT_ROOT, "models", "yolo11n_guidesync_v1.pt")
 INPUT_WIDTH = 640  # camera frame is shrunk to this width before YOLO
 DEVICE = "auto"  # "auto" = first NVIDIA GPU if available, else CPU; or "cpu" / "0"
 
 TARGET_CLASSES: Tuple[str, ...] = ("person", "chair", "backpack", "bottle", "dining table")
 
-# Minimum confidence for a detection to count, per class. Chosen on the
-# development set (227 images: 99 home room + 128 corridor) with
-# scripts/tune_thresholds.py: each class lowered as far as precision stayed
-# near 0.80. Backpack is the exception (dev precision 0.73): no threshold
-# gives useful recall at 0.80. Fixed before the held-out test run.
+# Minimum confidence for a detection to count, per class, for the FINE-TUNED
+# model. Chosen on the 128 validation images (corridor dev, 27 Nov; never
+# trained on) with scripts/tune_thresholds.py: highest recall with precision
+# at least 0.80; among equal results, the higher threshold. Only 14 tables in
+# validation, so the table value is rough. Fixed before the test run.
 CLASS_CONFIDENCE: Dict[str, float] = {
+    "person": 0.10,  # val precision 0.95 (36/38), recall 0.92 (36/39)
+    "chair": 0.25,  # val precision 1.00 (22/22), recall 0.81 (22/27)
+    "backpack": 0.20,  # val precision 0.90 (94/105), recall 0.90 (94/105)
+    "bottle": 0.35,  # val precision 0.81 (55/68), recall 0.62 (55/89)
+    "dining table": 0.40,  # val precision 0.82 (14/17), recall 1.00 (14/14)
+}
+
+# Thresholds of the PRETRAINED baseline (tested once on 1 Dec 2026: test
+# precision 0.77, recall 0.51). Chosen on the development set (227 images)
+# with scripts/tune_thresholds.py: each class lowered as far as precision
+# stayed near 0.80. Kept so the baseline can be reproduced.
+PRETRAINED_CLASS_CONFIDENCE: Dict[str, float] = {
     "person": 0.25,  # dev precision 0.90 (69/77), recall 0.90 (69/77)
     "chair": 0.40,  # dev precision 0.83 (38/46), recall 0.37 (38/102)
     "backpack": 0.10,  # dev precision 0.73 (47/64), recall 0.28 (47/165)
