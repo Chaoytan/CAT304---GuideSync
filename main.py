@@ -127,10 +127,10 @@ def _warm_up(source_cam, detector: Detector, timeout_s: float = 10.0) -> Frame:
     return first
 
 
-def _handle_key(key: int, voice: VoiceGuidance, route, checkpoint: dict | None, route_mode: str) -> bool:
-    """Process one OpenCV key press; return False to exit the loop."""
+def _handle_key(key: int, voice: VoiceGuidance, route, checkpoint: dict | None, route_mode: str) -> tuple[bool, dict | None]:
+    """Process one OpenCV key press; return (keep_running, updated_checkpoint)."""
     if key == ord("q"):
-        return False
+        return False, checkpoint
     if key == ord("m"):
         voice.unmute() if voice.muted else voice.mute()
     elif key == ord("v"):
@@ -140,13 +140,15 @@ def _handle_key(key: int, voice: VoiceGuidance, route, checkpoint: dict | None, 
     elif route is not None:
         if key == ord("x"):
             route.reset()
-        elif key == ord("c") and checkpoint is not None:
+            return True, None
+        if key == ord("c") and checkpoint is not None:
             route.confirm(checkpoint.get("expected"))
         elif route_mode == "lounge" and key in (ord("l"), ord("r")):
             selection = route.choose("left" if key == ord("l") else "right")
             if selection:
                 voice.speak(selection)
-    return True
+                return True, selection
+    return True, checkpoint
 
 
 def _build_voice(no_voice: bool) -> VoiceGuidance:
@@ -236,11 +238,16 @@ def main() -> None:
 
             fps, last_id, prev_status = 0.0, -1, "ok"
             last_frame = None
+            last_accepted = []
+            last_checkpoint = None
             print("Running. Press q in the window (or Ctrl+C) to stop.")
             while True:
                 frame = cam.get_latest()
                 status = cam.status
                 prev_status = handle_camera_status(status, prev_status, voice, route)
+                if status != "ok":
+                    last_accepted = []
+                    last_checkpoint = None
 
                 if getattr(cam, "ended", False):
                     print("Video file ended.")
@@ -252,17 +259,20 @@ def main() -> None:
                         spoken_log = voice.manager.spoken_log()
                         view = dashboard.draw(
                             last_frame.image,
-                            [],
+                            last_accepted if status == "ok" else [],
                             None,
                             fps,
                             0.0,
                             voice.muted,
-                            checkpoint=None,
+                            checkpoint=last_checkpoint if status == "ok" else None,
                             camera_status=status,
                             last_message=spoken_log[-1]["text"] if spoken_log else "",
                         )
                         cv2.imshow("GuideSync", view)
-                        if not _handle_key(cv2.waitKey(1) & 0xFF, voice, route, None, args.route):
+                        keep_running, last_checkpoint = _handle_key(
+                            cv2.waitKey(1) & 0xFF, voice, route, last_checkpoint, args.route
+                        )
+                        if not keep_running:
                             break
                     time.sleep(0.02 if status != "ok" else 0.005)
                     continue
@@ -272,11 +282,13 @@ def main() -> None:
                 t0 = time.perf_counter()
 
                 checkpoint = route.observe(reader.read(frame.image)) if route is not None and reader is not None else None
+                last_checkpoint = checkpoint
                 if checkpoint and checkpoint.get("text"):
                     voice.speak(checkpoint, created_at=frame.timestamp)
 
                 detections = detector.detect(frame)
                 accepted = prioritize(persistence.update(detections))
+                last_accepted = accepted
                 if accepted:
                     voice.speak(accepted)
 
@@ -311,7 +323,8 @@ def main() -> None:
                     )
                     cv2.imshow("GuideSync", view)
                     key = cv2.waitKey(1) & 0xFF
-                    if not _handle_key(key, voice, route, checkpoint, args.route):
+                    keep_running, last_checkpoint = _handle_key(key, voice, route, checkpoint, args.route)
+                    if not keep_running:
                         break
     except KeyboardInterrupt:
         pass

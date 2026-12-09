@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 
 from src.detection_types import Detection
-from ui.dashboard import draw
+from ui.dashboard import _format_checkpoint_status, _wrap_banner, draw
 
 
 class TestDashboard(unittest.TestCase):
@@ -26,6 +26,26 @@ class TestDashboard(unittest.TestCase):
         self.assertEqual(int(frame.sum()), 0)
         # Verify scaled box top-left edge is drawn in red (high priority for person)
         self.assertEqual(tuple(out[300, 300]), (0, 0, 255))
+
+    def test_checkpoint_status_and_wrapped_banner(self):
+        checkpoint = {
+            "status": "expected_visible",
+            "expected": 10,
+            "seen": [10],
+            "text": "Entrance marker identified. This is the start of the demonstration route.",
+        }
+        status_text = _format_checkpoint_status(checkpoint)
+        self.assertIn("route expected_visible", status_text)
+        self.assertIn("exp:10", status_text)
+        self.assertIn("seen:[10]", status_text)
+
+        lines = _wrap_banner(checkpoint["text"], max_width=300, font_scale=0.55, thickness=1)
+        self.assertGreaterEqual(len(lines), 2)
+
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        out = draw(frame, [], checkpoint=checkpoint, fps=25.0, latency_ms=10.0)
+        self.assertGreater(int(out[:34].sum()), 0)
+        self.assertGreater(int(out[-60:].sum()), 0)
 
 
 if __name__ == "__main__":

@@ -39,7 +39,18 @@ class TestPipelineIntegration(unittest.TestCase):
         voice = _FakeEngineVoice().start()
         try:
             ticks = list(FakeDetector(DEMO_SCENARIO, DEMO_LENGTH_S).run(realtime=False))
-            run_tick_stream(ticks, voice, persistence, fast=True)
+
+            def paced_ticks():
+                waited_before_loss = False
+                for tick in ticks:
+                    if tick.camera_status == "lost" and not waited_before_loss:
+                        # Let background SpeechManager process pre-loss detections before
+                        # instant fast-mode ticks jump straight to camera loss.
+                        voice.manager.wait_until_idle(2.0)
+                        waited_before_loss = True
+                    yield tick
+
+            run_tick_stream(paced_ticks(), voice, persistence, fast=True)
             self.assertTrue(voice.manager.wait_until_idle(5.0))
             spoken = list(voice.fake_engine.spoken)
         finally:
