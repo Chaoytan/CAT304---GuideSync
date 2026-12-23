@@ -10,10 +10,8 @@ import tempfile
 import unittest
 from collections import defaultdict
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-
-from detection_types import Detection  # noqa: E402
-from evaluation import (  # noqa: E402
+from src.detection_types import Detection
+from src.evaluation import (
     ClassCounts, GroundTruth, add_counts, add_near_far_counts, format_ratio, iou, is_near,
     load_yolo_labels, match_image, overall,
 )

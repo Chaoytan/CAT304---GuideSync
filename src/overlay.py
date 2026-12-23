@@ -12,8 +12,8 @@ from typing import List, Optional
 import cv2
 import numpy as np
 
-import config
-from detection_types import Detection
+from . import config
+from .detection_types import Detection
 
 GREEN = (0, 255, 0)  # accepted by the persistence filter
 GREY = (160, 160, 160)  # above threshold, but not yet persistent

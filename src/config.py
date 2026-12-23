@@ -3,9 +3,6 @@
 Every tunable value lives here so that each run can record exactly which
 settings it used (see `snapshot()`). Change values here, not in the module
 files. Ask the team before changing a default.
-
-Values marked PROVISIONAL are starting points only. They must be tuned on
-the development images, and fixed before the held-out test set is used.
 """
 
 import os
@@ -23,7 +20,7 @@ CAMERA_REOPEN_INTERVAL_S = 1.0  # wait between reconnect attempts
 
 # ---------- Detection (detection.py) ----------
 # Pretrained YOLO11n (COCO). Kept for the baseline and as the starting point
-# for fine-tuning (scripts/train.py).
+# for fine-tuning (scripts/detection/train.py).
 PRETRAINED_WEIGHTS_PATH = os.path.join(PROJECT_ROOT, "yolo11n.pt")
 # Model used by the system: YOLO11n fine-tuned on our labelled corridor
 # images (approved by the supervisor, 1 Dec 2026). Run runs/finetune_v1:
@@ -36,7 +33,7 @@ TARGET_CLASSES: Tuple[str, ...] = ("person", "chair", "backpack", "bottle", "din
 
 # Minimum confidence for a detection to count, per class, for the FINE-TUNED
 # model. Chosen on the 128 validation images (corridor dev, 27 Nov; never
-# trained on) with scripts/tune_thresholds.py: highest recall with precision
+# trained on) with scripts/detection/tune_thresholds.py: highest recall with precision
 # at least 0.80; among equal results, the higher threshold. Only 14 tables in
 # validation, so the table value is rough. Fixed before the test run.
 CLASS_CONFIDENCE: Dict[str, float] = {
@@ -49,7 +46,7 @@ CLASS_CONFIDENCE: Dict[str, float] = {
 
 # Thresholds of the PRETRAINED baseline (tested once on 1 Dec 2026: test
 # precision 0.77, recall 0.51). Chosen on the development set (227 images)
-# with scripts/tune_thresholds.py: each class lowered as far as precision
+# with scripts/detection/tune_thresholds.py: each class lowered as far as precision
 # stayed near 0.80. Kept so the baseline can be reproduced.
 PRETRAINED_CLASS_CONFIDENCE: Dict[str, float] = {
     "person": 0.25,  # dev precision 0.90 (69/77), recall 0.90 (69/77)
@@ -64,7 +61,7 @@ PRETRAINED_CLASS_CONFIDENCE: Dict[str, float] = {
 # "within about 3 m", decided by labelled box height. Each value is the
 # smallest box height (pixels, in the 640-wide frame YOLO sees) of that
 # class placed 3 m from the camera, from the 3 m reference photos
-# (scripts/measure_near.py). None = not measured yet. Fix before the test run.
+# (scripts/detection/measure_near.py). None = not measured yet. Fix before the test run.
 # Measured 1 Dec 2026 in the corridor: 75 sharp reference photos (13 blurred
 # removed), one object per photo, about 3 m from the camera. Fixed before the
 # held-out test run.
@@ -77,7 +74,7 @@ NEAR_MIN_BOX_HEIGHT: Dict[str, Optional[float]] = {
 }
 
 # ---------- Persistence filter (detection.py) ----------
-# PROVISIONAL: a class is accepted only if it was detected in at least
+# A class is accepted only if it was detected in at least
 # PERSIST_MIN_FRAMES of the last PERSIST_WINDOW_FRAMES processed frames.
 PERSIST_MIN_FRAMES = 3
 PERSIST_WINDOW_FRAMES = 5
@@ -87,6 +84,34 @@ PERSIST_WINDOW_FRAMES = 5
 # The box centre decides the zone. Default: equal thirds.
 ZONE_LEFT_END = 1 / 3
 ZONE_RIGHT_START = 2 / 3
+
+# ---------- Rule-based class priority (obstacle_analyzer.py & TTS) ----------
+CLASS_PRIORITY: Dict[str, str] = {
+    "person": "high",
+    "chair": "medium",
+    "dining table": "medium",
+    "backpack": "low",
+    "bottle": "low",
+}
+TTS_LABEL_PRIORITIES: Dict[str, str] = {
+    "person": "HIGH",
+    "chair": "NORMAL",
+    "dining table": "NORMAL",
+    "backpack": "LOW",
+    "bottle": "LOW",
+}
+
+# ---------- Voice, App & Logging ----------
+SPEECH_RATE = int(os.environ.get("SPEECH_RATE", "160"))
+SPEECH_VOICE = os.environ.get("SPEECH_VOICE", "zira")
+MIN_GAP_BETWEEN_SPEECH_S = 1.0
+TTS_OBJECT_TTL_S = 2.0
+REPEAT_COOLDOWN_S = 5.0
+LOG_DIR = "logs"
+
+# Used by ui/dashboard.py zone guide lines
+LEFT_BOUNDARY = ZONE_LEFT_END
+RIGHT_BOUNDARY = ZONE_RIGHT_START
 
 
 def snapshot() -> Dict[str, object]:

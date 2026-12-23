@@ -1,0 +1,340 @@
+"""GuideSync - run the pipeline: capture -> YOLO11n -> persistence/route -> TTS.
+
+Only YOLO11n is machine learning; persistence filtering, priority rules,
+ArUco checkpoint matching (classical CV), and speech selection are rule-based.
+
+Examples:
+    $env:CAM_INDEX = "1"
+    python main.py                                  # live camera (YOLO11n)
+    python main.py --source "http://...:8080/video" # IP camera or video file
+    python main.py --fake --no-voice                # FakeDetector demo scenario
+    python main.py --route basic                    # include ArUco checkpoint guidance
+
+Keys in the preview window (debug view for the team; wearer hears speech only):
+    q = quit, m = mute/unmute voice, v = repeat last, s = scene summary
+    (with --route): c = confirm checkpoint, l/r = branch choice, x = reset route
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import os
+import time
+from datetime import datetime
+from typing import Iterable, Optional
+
+import cv2
+
+from src import config
+from src.capture import Camera, Frame, camera_index_from_env
+from src.detection import Detector, PersistenceFilter
+from src.fake_detector import DEMO_LENGTH_S, DEMO_SCENARIO, FakeDetector, Tick
+from src import dashboard
+from src.navigation.direction_checkpoint import MarkerReader, Route
+from src.navigation.lounge import LoungeRoute
+from src.obstacle_analyzer import prioritize
+from src.tts import AdapterOptions, SpeechConfig
+from src.voice_guidance import PrintBackend, VoiceGuidance
+
+
+class _SourceCapture:
+    """Video/IP-stream adapter matching Camera's start/get_latest/status/stop surface."""
+
+    def __init__(self, source: str) -> None:
+        self._raw_source = source
+        self._source = int(source) if source.isdigit() else source
+        self._is_file = isinstance(self._source, str) and os.path.exists(self._source)
+        self._cap: Optional[cv2.VideoCapture] = None
+        self._frame_id = 0
+        self.status = "stopped"
+        self.ended = False
+
+    def start(self) -> None:
+        self._cap = cv2.VideoCapture(self._source)
+        if not self._cap.isOpened():
+            raise RuntimeError(f"Could not open video source: {self._source!r}")
+        self.status = "ok"
+
+    def get_latest(self) -> Optional[Frame]:
+        if self._cap is None:
+            if not self._is_file and not self.ended:
+                self._cap = cv2.VideoCapture(self._source)
+                if not self._cap.isOpened():
+                    self._cap.release()
+                    self._cap = None
+                    return None
+            else:
+                return None
+
+        ok, image = self._cap.read()
+        if not ok or image is None:
+            self.status = "lost"
+            if self._is_file:
+                self.ended = True
+            else:
+                self._cap.release()
+                self._cap = None
+            return None
+
+        frame = Frame(self._frame_id, time.monotonic(), image)
+        self._frame_id += 1
+        self.status = "ok"
+        return frame
+
+    def stop(self) -> None:
+        self.status = "stopped"
+        if self._cap is not None:
+            self._cap.release()
+            self._cap = None
+
+
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(description="GuideSync navigation assistant")
+    p.add_argument("--source", default=None, help="camera index, IP stream URL, or video path")
+    p.add_argument("--fake", action="store_true", help="use FakeDetector demo scenario instead of camera/YOLO")
+    p.add_argument("--fast", action="store_true", help="with --fake, run without real-time frame pacing")
+    p.add_argument("--device", default=config.DEVICE, help="YOLO device: 'auto', 'cpu', or '0'")
+    p.add_argument("--no-voice", action="store_true", help="print messages instead of speaking")
+    p.add_argument("--no-ui", action="store_true", help="do not open the team debug window")
+    p.add_argument(
+        "--route",
+        default="none",
+        choices=("none", "basic", "lounge"),
+        help="enable Module 2 ArUco checkpoint route guidance",
+    )
+    return p.parse_args()
+
+
+def _init_route(route_mode: str):
+    if route_mode == "lounge":
+        route = LoungeRoute()
+        return route, MarkerReader(route.dictionary_name)
+    if route_mode == "basic":
+        return Route(), MarkerReader()
+    return None, None
+
+
+def _warm_up(source_cam, detector: Detector, timeout_s: float = 10.0) -> Frame:
+    """Wait for the first frame and warm up YOLO11n before timing anything."""
+    start = time.monotonic()
+    first = source_cam.get_latest()
+    while first is None:
+        if time.monotonic() - start > timeout_s:
+            raise RuntimeError("No frame from camera during warm-up")
+        time.sleep(0.01)
+        first = source_cam.get_latest()
+    detector.detect(first)
+    return first
+
+
+def _handle_key(key: int, voice: VoiceGuidance, route, checkpoint: dict | None, route_mode: str) -> tuple[bool, dict | None]:
+    """Process one OpenCV key press; return (keep_running, updated_checkpoint)."""
+    if key == ord("q"):
+        return False, checkpoint
+    if key == ord("m"):
+        voice.unmute() if voice.muted else voice.mute()
+    elif key == ord("v"):
+        voice.repeat()
+    elif key == ord("s"):
+        voice.summary()
+    elif route is not None:
+        if key == ord("x"):
+            route.reset()
+            return True, None
+        if key == ord("c") and checkpoint is not None:
+            route.confirm(checkpoint.get("expected"))
+        elif route_mode == "lounge" and key in (ord("l"), ord("r")):
+            selection = route.choose("left" if key == ord("l") else "right")
+            if selection:
+                voice.speak(selection)
+                return True, selection
+    return True, checkpoint
+
+
+def _build_voice(no_voice: bool) -> VoiceGuidance:
+    speech_cfg = SpeechConfig(
+        cooldown_s=config.REPEAT_COOLDOWN_S,
+        adapter_options=AdapterOptions(
+            frame_width=config.INPUT_WIDTH,
+            labels=config.TARGET_CLASSES,
+            label_priorities=config.TTS_LABEL_PRIORITIES,
+        ),
+    )
+    speech_cfg.ttl_by_kind["object"] = config.TTS_OBJECT_TTL_S
+    return VoiceGuidance(
+        backend_factory=PrintBackend if no_voice else None,
+        speech_config=speech_cfg,
+    ).start()
+
+
+def handle_camera_status(status: str, prev_status: str, voice: VoiceGuidance, route=None) -> str:
+    """Cancel queued object cues and announce camera_lost once on ok -> lost."""
+    if status == "lost" and prev_status != "lost":
+        voice.cancel_objects("camera_lost")
+        voice.speak({"type": "system", "event": "camera_lost"})
+        if route is not None:
+            route.reset()
+    return status
+
+
+def run_tick_stream(
+    ticks: Iterable[Tick],
+    voice: VoiceGuidance,
+    persistence: PersistenceFilter,
+    *,
+    fast: bool = False,
+    log=None,
+) -> None:
+    """Process a stream of FakeDetector ticks through persistence and VoiceGuidance."""
+    prev_status = "ok"
+    for tick in ticks:
+        t0 = time.perf_counter()
+        prev_status = handle_camera_status(tick.camera_status, prev_status, voice)
+        if tick.camera_status != "ok":
+            continue
+
+        accepted = prioritize(persistence.update(tick.detections))
+        if accepted:
+            voice.speak(accepted, created_at=time.monotonic() if fast else None)
+
+        if log is not None:
+            dt = time.perf_counter() - t0
+            log.writerow([
+                f"{time.time():.3f}",
+                f"{1 / dt:.1f}" if dt > 0 else "0.0",
+                f"{dt * 1000:.0f}",
+                len(accepted),
+                ", ".join(d.class_name for d in accepted),
+                "",
+            ])
+
+
+def main() -> None:
+    args = parse_args()
+    route, reader = _init_route(args.route)
+    persistence = PersistenceFilter()
+    voice = _build_voice(args.no_voice)
+
+    os.makedirs(config.LOG_DIR, exist_ok=True)
+    log_path = os.path.join(config.LOG_DIR, f"run_{datetime.now():%Y%m%d_%H%M%S}.csv")
+
+    cam = None
+    try:
+        with open(log_path, "w", newline="", encoding="utf-8") as log_file:
+            log = csv.writer(log_file)
+            log.writerow(["time", "fps", "latency_ms", "n_detections", "message", "checkpoint_status"])
+
+            if args.fake:
+                print("Running FakeDetector demo scenario. Press Ctrl+C to stop.")
+                fake = FakeDetector(DEMO_SCENARIO, DEMO_LENGTH_S)
+                run_tick_stream(fake.run(realtime=not args.fast), voice, persistence, fast=args.fast, log=log)
+                voice.manager.wait_until_idle(5.0)
+                return
+
+            detector = Detector(device=args.device)
+            cam = _SourceCapture(args.source) if args.source is not None else Camera(camera_index_from_env())
+            cam.start()
+            _warm_up(cam, detector)
+
+            fps, last_id, prev_status = 0.0, -1, "ok"
+            last_frame = None
+            last_accepted = []
+            last_checkpoint = None
+            print("Running. Press q in the window (or Ctrl+C) to stop.")
+            while True:
+                frame = cam.get_latest()
+                status = cam.status
+                prev_status = handle_camera_status(status, prev_status, voice, route)
+                if status != "ok":
+                    last_accepted = []
+                    last_checkpoint = None
+
+                if getattr(cam, "ended", False):
+                    print("Video file ended.")
+                    voice.manager.wait_until_idle(3.0)
+                    break
+
+                if status != "ok" or frame is None or frame.frame_id == last_id:
+                    if not args.no_ui and last_frame is not None:
+                        spoken_log = voice.manager.spoken_log()
+                        view = dashboard.draw(
+                            last_frame.image,
+                            last_accepted if status == "ok" else [],
+                            None,
+                            fps,
+                            0.0,
+                            voice.muted,
+                            checkpoint=last_checkpoint if status == "ok" else None,
+                            camera_status=status,
+                            last_message=spoken_log[-1]["text"] if spoken_log else "",
+                        )
+                        cv2.imshow("GuideSync", view)
+                        keep_running, last_checkpoint = _handle_key(
+                            cv2.waitKey(1) & 0xFF, voice, route, last_checkpoint, args.route
+                        )
+                        if not keep_running:
+                            break
+                    time.sleep(0.02 if status != "ok" else 0.005)
+                    continue
+
+                last_id = frame.frame_id
+                last_frame = frame
+                t0 = time.perf_counter()
+
+                checkpoint = route.observe(reader.read(frame.image)) if route is not None and reader is not None else None
+                last_checkpoint = checkpoint
+                if checkpoint and checkpoint.get("text"):
+                    voice.speak(checkpoint, created_at=frame.timestamp)
+
+                detections = detector.detect(frame)
+                accepted = prioritize(persistence.update(detections))
+                last_accepted = accepted
+                if accepted:
+                    voice.speak(accepted)
+
+                dt = time.perf_counter() - t0
+                fps = 0.9 * fps + 0.1 * (1 / dt) if fps else 1 / dt
+                spoken_text = (
+                    checkpoint["text"]
+                    if checkpoint and checkpoint.get("text")
+                    else ", ".join(f"{d.class_name} ({d.zone})" for d in accepted)
+                )
+                log.writerow([
+                    f"{time.time():.3f}",
+                    f"{fps:.1f}",
+                    f"{dt * 1000:.0f}",
+                    len(accepted),
+                    spoken_text,
+                    checkpoint["status"] if checkpoint else "",
+                ])
+
+                if not args.no_ui:
+                    spoken_log = voice.manager.spoken_log()
+                    view = dashboard.draw(
+                        frame.image,
+                        accepted,
+                        None,
+                        fps,
+                        dt * 1000,
+                        voice.muted,
+                        checkpoint=checkpoint,
+                        camera_status=status,
+                        last_message=spoken_log[-1]["text"] if spoken_log else "",
+                    )
+                    cv2.imshow("GuideSync", view)
+                    key = cv2.waitKey(1) & 0xFF
+                    keep_running, last_checkpoint = _handle_key(key, voice, route, checkpoint, args.route)
+                    if not keep_running:
+                        break
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if cam is not None:
+            cam.stop()
+        voice.stop()
+        cv2.destroyAllWindows()
+        print(f"Log saved to {log_path}")
+
+
+if __name__ == "__main__":
+    main()

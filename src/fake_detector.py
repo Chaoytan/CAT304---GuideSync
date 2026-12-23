@@ -30,7 +30,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Iterator, List
 
-from detection_types import ZONES, Detection
+from .detection_types import ZONES, Detection
 
 CAMERA_LOST = "CAMERA_LOST"
 FRAME_WIDTH = 640  # same as config.INPUT_WIDTH; boxes are in this frame

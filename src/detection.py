@@ -25,9 +25,9 @@ import numpy as np
 import torch
 from ultralytics import YOLO
 
-import config
-from capture import Frame
-from detection_types import Detection  # noqa: F401  (re-exported for other modules)
+from . import config
+from .capture import Frame
+from .detection_types import Detection  # noqa: F401  (re-exported for other modules)
 
 
 def resize_to_width(image: np.ndarray, width: int) -> np.ndarray:

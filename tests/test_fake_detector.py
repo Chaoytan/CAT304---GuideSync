@@ -10,9 +10,7 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-
-from fake_detector import (  # noqa: E402
+from src.fake_detector import (
     CAMERA_LOST, DEMO_LENGTH_S, DEMO_SCENARIO, FakeDetector, ScriptEvent, load_scenario,
 )
 

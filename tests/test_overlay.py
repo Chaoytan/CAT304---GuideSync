@@ -13,10 +13,8 @@ import unittest
 
 import numpy as np
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-
-from detection_types import Detection  # noqa: E402
-from overlay import GREEN, GREY, draw_boxes, draw_overlay, draw_status_bar  # noqa: E402
+from src.detection_types import Detection
+from src.overlay import GREEN, GREY, draw_boxes, draw_overlay, draw_status_bar
 
 
 def blank() -> np.ndarray:

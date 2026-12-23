@@ -2,11 +2,14 @@ venv/
 .venv/
 .idea/
 __pycache__/
+.pytest_cache/
+*.pyc
 data/
 logs/
 *.pt
 marker_*.png
-# Local only, never commit
+module2_markers/
+lounge_markers/
 CLAUDE.md
 snapshots/
 runs/

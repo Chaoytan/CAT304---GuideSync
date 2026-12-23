@@ -1,16 +1,64 @@
-# CAT304---GuideSync
-CAT304 Project - An AI-Assisted Navigation System for People with Visual Impairments 
+# CAT304 - GuideSync
+CAT304 feasibility study of a low-cost camera-and-voice interface for people with visual impairments. It is **not** a safe navigation aid.
 
+Pipeline: camera (`src/capture.py`) -> YOLO11n detection & persistence filter (`src/detection.py`) -> five-class priority (`src/obstacle_analyzer.py`) & optional ArUco checkpoint/route (`src/navigation/`) -> priority TTS (`src/tts/`).
+
+Only YOLO11n is machine learning; persistence filtering, priority rules, ArUco checkpoint matching (classical CV), and speech selection are rule-based.
 
 ## Setup
+```powershell
 python -m venv venv
-venv\Scripts\activate        (Mac/Linux: source venv/bin/activate)
-pip install -r requirements.txt
+.\venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt          # CPU / general install
+python -m pip install -r requirements-gpu.txt      # optional: tested CUDA 13.2 PyTorch build
+```
 
 ## Run
-set CAM_INDEX=1              (find yours with scripts\find_cam.py)
-python scripts\marker_test.py
+```powershell
+$env:CAM_INDEX = "1"                                  # find yours with: python scripts\camera\find_cam.py
+python main.py                                        # live camera (YOLO11n)
+python main.py --source "http://...:8080/video"       # IP camera stream or video file
+python main.py --fake --no-voice                      # FakeDetector scenario (no camera/YOLO)
+python main.py --route basic                          # obstacle + 3-marker ArUco route (DICT_4X4_50)
+python main.py --route lounge                         # obstacle + 6-marker lounge route (DICT_4X4_100)
+
+python -m scripts.navigation.checkpoint_demo          # Module 2 sample route (no camera/YOLO)
+python -m scripts.navigation.checkpoint_demo --lounge # Module 2 branching lounge route sample
+python -m src.tts --engine console                    # Module 3 interactive TTS demo (no audio)
+python -m scripts.tts.replay                          # Module 3 baseline vs suppression replay
+```
+Keys in the `main.py` debug preview window (wearer hears speech only):
+- `q`: quit
+- `m`: mute/unmute (pause/resume routine speech)
+- `v`: repeat last spoken message
+- `s`: speak summary of recent objects
+- With `--route`: `c` confirm checkpoint, `l`/`r` choose branch (`lounge`), `x` reset route
+
+Each `main.py` run writes a CSV (`time`, `fps`, `latency_ms`, `n_detections`, `message`, `checkpoint_status`) to `logs/`.
+
+## Tests
+```powershell
+.\venv\Scripts\python.exe -m unittest discover -s tests -t . -v
+```
+
+## Project layout
+| Path | Purpose |
+|---|---|
+| `main.py` | Main pipeline entry point |
+| `src/config.py` | Single central configuration for all modules |
+| `src/capture.py`, `src/detection.py`, `src/detection_types.py`, `src/fake_detector.py`, `src/evaluation.py`, `src/overlay.py` | Module 1: threaded capture, YOLO11n detector, persistence filter, fake detector, evaluation, detector overlay |
+| `src/obstacle_analyzer.py` | Rule-based priority helper restricted to the five target classes |
+| `src/navigation/` | Module 2: ArUco checkpoint reader (`direction_checkpoint.py`), `LoungeRoute` (`lounge.py`), and `routes/*.json` |
+| `src/voice_guidance.py`, `src/tts/` | Module 3: `VoiceGuidance` facade and priority TTS engine (`pyttsx3` Zira, cooldown, staleness check) |
+| `src/dashboard.py` | Team debug overlay (scaled boxes, zone guides, status bar, wrapped route/message banner) |
+| `scripts/camera/` | Camera diagnostics (`find_cam.py`, `preview.py`, `fps_test.py`, `marker_test.py`) |
+| `scripts/detection/` | Detector demos, evaluation, dataset import, threshold tuning (`run_detector.py`, `fake_demo.py`, etc.) |
+| `scripts/navigation/` | Standalone ArUco checkpoint demo (`checkpoint_demo.py`) |
+| `scripts/tts/` | TTS checks & replay (`check_output.py`, `replay.py`, `simulate_detector.py`, `stress_interrupt.py`) |
+| `tests/` | Unit and integration tests for all modules and UI |
+| `docs/`, `sample_data/` | Module 2 & 3 guides and sample TTS replay sequence |
 
 ## Notes
-- Tested on Windows, Python 3.12
-- Images and model weights are in the shared Drive folder (link)
+- Tested on Windows, Python 3.12.
+- **Model & classes:** Pretrained `yolo11n.pt` (git-ignored, placed in repo root) restricted to five classes: `person`, `chair`, `backpack`, `bottle`, `dining table`.
+- **No distance claims:** Messages report object and horizontal zone only (e.g., `Chair, centre of view.`).

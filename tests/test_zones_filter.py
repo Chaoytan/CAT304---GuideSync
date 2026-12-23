@@ -8,9 +8,7 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-
-from detection import Detection, PersistenceFilter, zone_for_box  # noqa: E402
+from src.detection import Detection, PersistenceFilter, zone_for_box
 
 
 def make(class_name: str, frame_id: int = 0) -> Detection:

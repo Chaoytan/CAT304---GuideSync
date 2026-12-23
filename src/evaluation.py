@@ -1,7 +1,7 @@
 """Precision and recall of detections against labelled images.
 
 Pure logic, no YOLO or camera, so it can be unit-tested. The script
-scripts/evaluate.py runs the detector and uses these functions.
+scripts/detection/evaluate.py runs the detector and uses these functions.
 
 Rules (from the proposal):
 - A detection is a true positive (TP) if it has the same class as a
@@ -25,7 +25,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from detection_types import Detection
+from .detection_types import Detection
 
 
 @dataclass
