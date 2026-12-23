@@ -5,9 +5,9 @@ printed (an object appears, moves zone, disappears, or the camera is lost),
 so the output stays short. Flickering objects will appear and disappear.
 
 Run from the project folder (no camera or YOLO needed):
-    python scripts/fake_demo.py                    # built-in demo, real time (18 s)
-    python scripts/fake_demo.py --fast             # same, instantly
-    python scripts/fake_demo.py --scenario my.json # your own scenario
+    python scripts/detection/fake_demo.py                    # built-in demo, real time (18 s)
+    python scripts/detection/fake_demo.py --fast             # same, instantly
+    python scripts/detection/fake_demo.py --scenario my.json # your own scenario
 """
 
 import argparse

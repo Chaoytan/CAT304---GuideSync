@@ -6,7 +6,7 @@ Press q to quit.
 
 Run from the project folder:
     $env:CAM_INDEX = "1"
-    python scripts/detection_demo.py
+    python scripts/detection/detection_demo.py
 """
 
 import os

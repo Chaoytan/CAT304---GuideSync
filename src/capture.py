@@ -46,7 +46,7 @@ def camera_index_from_env(var_name: str = config.CAMERA_INDEX_ENV) -> int:
     value = os.environ.get(var_name)
     if value is None:
         raise RuntimeError(
-            f"{var_name} is not set. Find the index with scripts/find_cam.py, "
+            f"{var_name} is not set. Find the index with scripts/camera/find_cam.py, "
             f"then run for example:  $env:{var_name} = \"1\"  (PowerShell)"
         )
     try:

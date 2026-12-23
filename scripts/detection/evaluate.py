@@ -23,8 +23,8 @@ failures.csv and pictures of each image with a failure
 (green = correct, red = false positive, yellow = missed object).
 
 Run from the project folder:
-    python scripts/evaluate.py --set dev
-    python scripts/evaluate.py --set test --final
+    python scripts/detection/evaluate.py --set dev
+    python scripts/detection/evaluate.py --set test --final
 """
 
 import argparse
@@ -42,7 +42,8 @@ from src import config  # noqa: E402
 from src.capture import Frame  # noqa: E402
 from src.detection import Detector, resize_to_width  # noqa: E402
 from src.evaluation import (  # noqa: E402
-    SET_LAYOUT_HELP, ClassCounts, ImageResult, add_counts, format_ratio, load_class_names,
+    SET_LAYOUT_HELP, ClassCounts, ImageResult, add_counts, add_near_far_counts, format_ratio,
+    load_class_names,
     load_yolo_labels, match_image, missing_set_parts, overall,
 )
 
@@ -87,7 +88,9 @@ def report_lines(
     lines = [
         f"Set: {set_name}, {images} images evaluated ({negatives} negative frames), "
         f"{len(unlabelled)} skipped (no label file)",
-        f"Model: {config.WEIGHTS_PATH} (pretrained YOLO11n), device {device}, "
+        f"Model: {config.WEIGHTS_PATH} "
+        f"({'pretrained' if config.WEIGHTS_PATH == config.PRETRAINED_WEIGHTS_PATH else 'fine-tuned'} "
+        f"YOLO11n), device {device}, "
         f"input width {config.INPUT_WIDTH}",
         f"Thresholds: {config.CLASS_CONFIDENCE}; IoU >= 0.50, one-to-one, class-correct; "
         f"no persistence filter (single images)",
@@ -119,6 +122,26 @@ def report_lines(
     return lines
 
 
+def near_far_lines(near: Dict[str, ClassCounts], far: Dict[str, ClassCounts]) -> List[str]:
+    """Supplementary table: near objects (precision and recall) and far objects (recall)."""
+    lines = [
+        "",
+        "SUPPLEMENTARY: near objects (labelled box at least as tall as that class at 3 m,",
+        f"NEAR_MIN_BOX_HEIGHT {config.NEAR_MIN_BOX_HEIGHT} px). All false positives count against near.",
+        f"{'class':14} {'near':>5} {'TP':>4} {'FP':>4} {'FN':>4}   near precision     near recall        "
+        f"far recall",
+    ]
+    for name in list(config.TARGET_CLASSES) + ["overall"]:
+        n = overall(near) if name == "overall" else near[name]
+        f = overall(far) if name == "overall" else far[name]
+        lines.append(
+            f"{name:14} {n.tp + n.fn:>5} {n.tp:>4} {n.fp:>4} {n.fn:>4}   "
+            f"{format_ratio(n.tp, n.tp + n.fp):18} {format_ratio(n.tp, n.tp + n.fn):18} "
+            f"{format_ratio(f.tp, f.tp + f.fn)}"
+        )
+    return lines
+
+
 def main() -> None:
     """Evaluate one image set and write the report."""
     parser = argparse.ArgumentParser()
@@ -126,11 +149,18 @@ def main() -> None:
     parser.add_argument("--data-dir", default=os.path.join(config.PROJECT_ROOT, "data"))
     parser.add_argument("--final", action="store_true", help="required for the held-out test set")
     parser.add_argument("--device", default=config.DEVICE)
+    parser.add_argument("--near", action="store_true",
+                        help="also report near/far objects (NEAR_MIN_BOX_HEIGHT in config.py)")
     args = parser.parse_args()
 
     if args.set == "test" and not args.final:
         sys.exit("The held-out test set is only for the final evaluation, after thresholds are\n"
                  "fixed on the dev set. If that is the case, run again with --final.")
+    if args.near:
+        unmeasured = [c for c, v in config.NEAR_MIN_BOX_HEIGHT.items() if v is None]
+        if unmeasured:
+            sys.exit(f"--near needs NEAR_MIN_BOX_HEIGHT in config.py; not measured yet for {unmeasured}.\n"
+                     "Measure with the 3 m reference photos: python scripts/detection/measure_near.py")
 
     set_dir = os.path.join(args.data_dir, args.set)
     missing = missing_set_parts(set_dir)
@@ -142,6 +172,8 @@ def main() -> None:
     os.makedirs(os.path.join(out_dir, "failures"), exist_ok=True)
 
     counts: Dict[str, ClassCounts] = defaultdict(ClassCounts)
+    near_counts: Dict[str, ClassCounts] = defaultdict(ClassCounts)
+    far_counts: Dict[str, ClassCounts] = defaultdict(ClassCounts)
     instances: Dict[str, int] = defaultdict(int)
     failure_rows: List[Tuple] = []
     unlabelled: List[str] = []
@@ -164,6 +196,8 @@ def main() -> None:
 
         images += 1
         add_counts(counts, result)
+        if args.near:
+            add_near_far_counts(near_counts, far_counts, result, config.NEAR_MIN_BOX_HEIGHT)
         for t in truths:
             instances[t.class_name] += 1
         if not truths:
@@ -179,6 +213,8 @@ def main() -> None:
 
     lines = report_lines(args.set, counts, instances, images, negatives,
                          negative_fp_images, unlabelled, detector.device)
+    if args.near:
+        lines += near_far_lines(near_counts, far_counts)
     report = "\n".join(lines)
     print(report)
     with open(os.path.join(out_dir, "report.txt"), "w", encoding="utf-8") as f:
@@ -192,7 +228,9 @@ def main() -> None:
     if args.set == "test":
         total = overall(counts)
         with open(os.path.join(config.PROJECT_ROOT, "logs", "test_runs.txt"), "a", encoding="utf-8") as f:
-            f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}  thresholds {config.CLASS_CONFIDENCE}  "
+            f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}  weights {os.path.basename(config.WEIGHTS_PATH)}  "
+                    f"thresholds {config.CLASS_CONFIDENCE}  "
+                    f"near heights {config.NEAR_MIN_BOX_HEIGHT if args.near else 'not used'}  "
                     f"precision {format_ratio(total.tp, total.tp + total.fp)}  "
                     f"recall {format_ratio(total.tp, total.tp + total.fn)}  -> {out_dir}\n")
     print(f"{len(failure_rows)} failures listed. Saved to {out_dir}")

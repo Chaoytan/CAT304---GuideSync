@@ -14,8 +14,8 @@ three annotated frames (start, middle, end) to check what was in view.
 
 Run from the project folder:
     $env:CAM_INDEX = "1"
-    python scripts/baseline.py --seconds 20 --note "desk, daylight"
-    python scripts/baseline.py --seconds 20 --device 0   # on the NVIDIA GPU
+    python scripts/detection/baseline.py --seconds 20 --note "desk, daylight"
+    python scripts/detection/baseline.py --seconds 20 --device 0   # on the NVIDIA GPU
 """
 
 import argparse

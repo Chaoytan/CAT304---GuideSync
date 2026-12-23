@@ -1,6 +1,6 @@
 """Object detection for GuideSync (Object Detection module).
 
-Runs the pretrained Ultralytics YOLO11n model (no training or fine-tuning)
+Runs Ultralytics YOLO11n, fine-tuned on our labelled images (see config.py),
 on a camera frame and returns `Detection` records for the five target
 classes only. YOLO is the only machine-learning part of GuideSync; the
 thresholds, zones and persistence filter below are simple rule-based logic.

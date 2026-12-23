@@ -5,7 +5,7 @@ and prints whenever the camera status changes (ok / lost). Press q to quit.
 
 Run from the project folder:
     $env:CAM_INDEX = "1"
-    python scripts/capture_demo.py
+    python scripts/detection/capture_demo.py
 """
 
 import os

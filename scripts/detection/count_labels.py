@@ -10,8 +10,8 @@ ends:
 An instance is one labelled box: an image with two chairs adds 2 to chair.
 
 Run from the project folder:
-    python scripts/count_labels.py --set dev
-    python scripts/count_labels.py --set test
+    python scripts/detection/count_labels.py --set dev
+    python scripts/detection/count_labels.py --set test
 """
 
 import argparse
@@ -27,7 +27,7 @@ from src.evaluation import (  # noqa: E402
 )
 
 IMAGE_TYPES = (".jpg", ".jpeg", ".png", ".bmp")
-MIN_IMAGES = {"dev": 60, "test": 120}
+MIN_IMAGES = {"train": 400, "dev": 60, "test": 120}  # train: our fine-tuning plan, not the proposal
 MIN_TEST_INSTANCES = 20
 MIN_TEST_NEGATIVES = 20
 
@@ -35,7 +35,7 @@ MIN_TEST_NEGATIVES = 20
 def main() -> None:
     """Print per-class counts and check them against the data plan."""
     parser = argparse.ArgumentParser()
-    parser.add_argument("--set", choices=("dev", "test"), required=True)
+    parser.add_argument("--set", choices=("train", "dev", "test"), required=True)
     parser.add_argument("--data-dir", default=os.path.join(config.PROJECT_ROOT, "data"))
     args = parser.parse_args()
 

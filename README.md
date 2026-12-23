@@ -52,7 +52,7 @@ Each `main.py` run writes a CSV (`time`, `fps`, `latency_ms`, `n_detections`, `m
 | `src/voice_guidance.py`, `src/tts/` | Module 3: `VoiceGuidance` facade and priority TTS engine (`pyttsx3` Zira, cooldown, staleness check) |
 | `src/dashboard.py` | Team debug overlay (scaled boxes, zone guides, status bar, wrapped route/message banner) |
 | `scripts/camera/` | Camera diagnostics (`find_cam.py`, `preview.py`, `fps_test.py`, `marker_test.py`) |
-| `scripts/detection/` | Detector demos, evaluation, dataset import, threshold tuning (`run_detector.py`, `fake_demo.py`, etc.) |
+| `scripts/detection/` | Detector demos, evaluation, dataset import, fine-tuning, threshold tuning (`run_detector.py`, `train.py`, etc.) |
 | `scripts/navigation/` | Standalone ArUco checkpoint demo (`checkpoint_demo.py`) |
 | `scripts/tts/` | TTS checks & replay (`check_output.py`, `replay.py`, `simulate_detector.py`, `stress_interrupt.py`) |
 | `tests/` | Unit and integration tests for all modules and UI |
@@ -60,5 +60,7 @@ Each `main.py` run writes a CSV (`time`, `fps`, `latency_ms`, `n_detections`, `m
 
 ## Notes
 - Tested on Windows, Python 3.12.
-- **Model & classes:** Pretrained `yolo11n.pt` (git-ignored, placed in repo root) restricted to five classes: `person`, `chair`, `backpack`, `bottle`, `dining table`.
+- **Model & classes:** `models/yolo11n_guidesync_v1.pt` (included) is Ultralytics YOLO11n fine-tuned on our own labelled images, restricted to five classes: `person`, `chair`, `backpack`, `bottle`, `dining table`. Its confidence thresholds are in `src/config.py`; always change the model and its thresholds together.
+- **Baseline:** the pretrained `yolo11n.pt` is not included. It is only needed as the starting point for `scripts/detection/train.py`.
+- **Credit:** YOLO11 is by [Ultralytics](https://github.com/ultralytics/ultralytics) (AGPL-3.0).
 - **No distance claims:** Messages report object and horizontal zone only (e.g., `Chair, centre of view.`).

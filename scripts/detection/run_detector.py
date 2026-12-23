@@ -19,8 +19,8 @@ summary) and speech belong to the Integration module's main.py.
 
 Run from the project folder:
     $env:CAM_INDEX = "1"
-    python scripts/run_detector.py                         # window, until q
-    python scripts/run_detector.py --headless --minutes 15 # stability run
+    python scripts/detection/run_detector.py                         # window, until q
+    python scripts/detection/run_detector.py --headless --minutes 15 # stability run
 """
 
 import argparse
