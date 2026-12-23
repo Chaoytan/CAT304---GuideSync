@@ -1,6 +1,6 @@
 import unittest
 
-from modules.lounge import LoungeRoute
+from src.navigation.lounge import LoungeRoute
 
 
 class TestLounge(unittest.TestCase):

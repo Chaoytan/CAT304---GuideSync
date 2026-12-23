@@ -6,7 +6,7 @@ import types
 import unittest
 from unittest.mock import patch
 
-from modules.tts import Pyttsx3Engine, SpeechConfig, SpeechManager
+from src.tts import Pyttsx3Engine, SpeechConfig, SpeechManager
 
 
 class FakeVoice:

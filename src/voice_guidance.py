@@ -10,7 +10,7 @@ import time
 from typing import Any, Callable
 
 from src import config
-from modules.tts import (
+from src.tts import (
     AdapterOptions,
     KIND_OBJECT,
     ConsoleEngine,

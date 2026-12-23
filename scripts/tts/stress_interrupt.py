@@ -1,9 +1,9 @@
 """Stress test: interrupt speech repeatedly and check that speech never gets stuck or silent.
 
-    python -m scripts.tts_stress_interrupt                 # real voice, 10 rounds
-    python -m scripts.tts_stress_interrupt --rounds 20
-    python -m scripts.tts_stress_interrupt --recreate      # compare rebuild-after-interrupt mode
-    python -m scripts.tts_stress_interrupt --engine console
+    python -m scripts.tts.stress_interrupt                 # real voice, 10 rounds
+    python -m scripts.tts.stress_interrupt --rounds 20
+    python -m scripts.tts.stress_interrupt --recreate      # compare rebuild-after-interrupt mode
+    python -m scripts.tts.stress_interrupt --engine console
 """
 from __future__ import annotations
 
@@ -12,11 +12,11 @@ import sys
 import time
 from pathlib import Path
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
+ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from modules.tts import SpeechConfig, create_manager
+from src.tts import SpeechConfig, create_manager
 
 LONG = (
     "This is a deliberately long sentence that will be interrupted before it finishes, "

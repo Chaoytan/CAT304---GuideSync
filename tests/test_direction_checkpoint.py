@@ -1,6 +1,6 @@
 import unittest
 
-from modules.direction_checkpoint import Route, locate_objects
+from src.navigation.direction_checkpoint import Route, locate_objects
 
 
 class TestDirectionCheckpoint(unittest.TestCase):

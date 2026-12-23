@@ -2,7 +2,7 @@
 
 Quick start::
 
-    from modules.tts import create_manager
+    from src.tts import create_manager
 
     with create_manager() as tts:                      # real voice via pyttsx3
         tts.submit("Hello")                            # plain text
@@ -40,7 +40,7 @@ def create_manager(engine: str = "pyttsx3", config: "SpeechConfig | None" = None
 
     recreate_on_interrupt=False (default) keeps the pyttsx3 engine after an interruption, so the
     failure notice starts fast (measured 0.1 s vs 2.3 s with a rebuild). Use True only if speech
-    gets stuck after interrupts on your machine; python -m scripts.tts_stress_interrupt checks this.
+    gets stuck after interrupts on your machine; python -m scripts.tts.stress_interrupt checks this.
     """
     if engine == "pyttsx3":
         eng: SpeechEngine = Pyttsx3Engine(rate=rate, volume=volume, voice=voice,

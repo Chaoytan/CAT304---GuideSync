@@ -1,4 +1,4 @@
-"""Run from the repository root: python -m scripts.checkpoint_demo"""
+"""Run from the repository root: python -m scripts.navigation.checkpoint_demo"""
 from __future__ import annotations
 
 import argparse
@@ -6,12 +6,12 @@ import os
 import sys
 from pathlib import Path
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
+ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from modules.direction_checkpoint import MarkerReader, Route, locate_objects
-from modules.lounge import LoungeRoute
+from src.navigation.direction_checkpoint import MarkerReader, Route, locate_objects
+from src.navigation.lounge import LoungeRoute
 
 
 def _run_sample(route: Route | LoungeRoute, use_lounge: bool) -> None:

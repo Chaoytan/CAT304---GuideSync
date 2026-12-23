@@ -2,7 +2,7 @@ from dataclasses import dataclass
 import json
 import unittest
 
-from modules.tts import (
+from src.tts import (
     AdapterOptions,
     KIND_OBJECT,
     KIND_ROUTE,

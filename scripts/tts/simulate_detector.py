@@ -1,7 +1,7 @@
 """End-to-end simulation of Object Detection -> TTS hand-over (no camera or model needed).
 
-    python -m scripts.tts_simulate_detector            # silent (prints what would be spoken)
-    python -m scripts.tts_simulate_detector --speak    # real voice
+    python -m scripts.tts.simulate_detector            # silent (prints what would be spoken)
+    python -m scripts.tts.simulate_detector --speak    # real voice
 """
 from __future__ import annotations
 
@@ -11,11 +11,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
+ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from modules.tts import SpeechConfig, create_manager
+from src.tts import SpeechConfig, create_manager
 
 
 @dataclass

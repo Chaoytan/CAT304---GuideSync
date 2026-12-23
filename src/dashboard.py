@@ -5,7 +5,7 @@ import textwrap
 
 import cv2
 
-from modules.obstacle_analyzer import get_priority
+from src.obstacle_analyzer import get_priority
 from src import config
 
 PRIORITY_COLOURS = {  # BGR

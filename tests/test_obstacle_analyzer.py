@@ -1,7 +1,7 @@
 import unittest
 
-from modules import obstacle_analyzer
-from modules.obstacle_analyzer import get_priority, is_target_class, prioritize
+from src import obstacle_analyzer
+from src.obstacle_analyzer import get_priority, is_target_class, prioritize
 from src import config
 from src.detection_types import Detection
 

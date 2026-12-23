@@ -36,7 +36,7 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Dict, List, Tuple
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from src import config  # noqa: E402
 from src.capture import Frame  # noqa: E402

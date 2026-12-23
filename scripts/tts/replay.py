@@ -1,8 +1,8 @@
 """Replay a recorded input sequence and compare per-detection baseline vs suppression.
 
 Usage:
-    python -m scripts.tts_replay sample_data/tts_sequence.jsonl
-    python -m scripts.tts_replay sample_data/tts_sequence.jsonl --engine pyttsx3
+    python -m scripts.tts.replay sample_data/tts_sequence.jsonl
+    python -m scripts.tts.replay sample_data/tts_sequence.jsonl --engine pyttsx3
 """
 from __future__ import annotations
 
@@ -12,11 +12,11 @@ import sys
 import time
 from pathlib import Path
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
+ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from modules.tts import SpeechConfig, create_manager
+from src.tts import SpeechConfig, create_manager
 
 
 def run(path: str, suppression: bool, engine: str) -> dict:

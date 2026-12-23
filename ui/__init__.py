@@ -1,1 +1,0 @@
-"""GuideSync interface."""

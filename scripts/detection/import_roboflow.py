@@ -25,7 +25,7 @@ import shutil
 import sys
 from typing import Dict, List
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from src import config  # noqa: E402
 

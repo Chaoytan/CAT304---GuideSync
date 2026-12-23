@@ -1,18 +1,18 @@
 """Checks the sentences GuideSync would speak, then (optionally) speaks them.
 
-    python -m scripts.tts_check_output            # text check only, no sound
-    python -m scripts.tts_check_output --speak    # also reads every sentence aloud
+    python -m scripts.tts.check_output            # text check only, no sound
+    python -m scripts.tts.check_output --speak    # also reads every sentence aloud
 """
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
+ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from modules.tts import AdapterOptions, SpeechConfig, create_manager, normalize
+from src.tts import AdapterOptions, SpeechConfig, create_manager, normalize
 
 FIVE = ["person", "chair", "dining table", "backpack", "bottle"]
 OPTS = AdapterOptions(labels=FIVE, min_confidence=0.5)

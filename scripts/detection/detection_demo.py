@@ -14,7 +14,7 @@ import sys
 import time
 from collections import Counter
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from src.capture import Camera, camera_index_from_env  # noqa: E402
 from src.detection import Detector, PersistenceFilter, resize_to_width  # noqa: E402

@@ -1,7 +1,7 @@
 import time
 import unittest
 
-from modules.voice_guidance import PrintBackend, VoiceGuidance
+from src.voice_guidance import PrintBackend, VoiceGuidance
 from src.detection_types import Detection
 
 

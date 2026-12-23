@@ -2,8 +2,8 @@ import re
 import unittest
 
 from main import run_tick_stream
-from modules.tts import AdapterOptions, FakeEngine, KIND_OBJECT, SpeechConfig, SpeechManager
-from modules.voice_guidance import VoiceGuidance
+from src.tts import AdapterOptions, FakeEngine, KIND_OBJECT, SpeechConfig, SpeechManager
+from src.voice_guidance import VoiceGuidance
 from src import config
 from src.detection import PersistenceFilter
 from src.fake_detector import DEMO_LENGTH_S, DEMO_SCENARIO, FakeDetector

@@ -29,12 +29,12 @@ from src import config
 from src.capture import Camera, Frame, camera_index_from_env
 from src.detection import Detector, PersistenceFilter
 from src.fake_detector import DEMO_LENGTH_S, DEMO_SCENARIO, FakeDetector, Tick
-from modules.direction_checkpoint import MarkerReader, Route
-from modules.lounge import LoungeRoute
-from modules.obstacle_analyzer import prioritize
-from modules.tts import AdapterOptions, SpeechConfig
-from modules.voice_guidance import PrintBackend, VoiceGuidance
-from ui import dashboard
+from src import dashboard
+from src.navigation.direction_checkpoint import MarkerReader, Route
+from src.navigation.lounge import LoungeRoute
+from src.obstacle_analyzer import prioritize
+from src.tts import AdapterOptions, SpeechConfig
+from src.voice_guidance import PrintBackend, VoiceGuidance
 
 
 class _SourceCapture:

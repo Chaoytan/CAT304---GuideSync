@@ -3,7 +3,7 @@ import time
 import unittest
 from pathlib import Path
 
-from modules.tts import FakeEngine, Priority, SpeechConfig, SpeechManager
+from src.tts import FakeEngine, Priority, SpeechConfig, SpeechManager
 
 
 def make(duration=0.0, **cfg):

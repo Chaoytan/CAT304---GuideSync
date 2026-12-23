@@ -14,7 +14,7 @@ import argparse
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from src.fake_detector import DEMO_LENGTH_S, DEMO_SCENARIO, FakeDetector, load_scenario  # noqa: E402
 

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 import unittest
 
-from modules.direction_checkpoint import Route, process_frame
+from src.navigation.direction_checkpoint import Route, process_frame
 
 
 @dataclass

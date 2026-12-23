@@ -1,7 +1,7 @@
 # CAT304 - GuideSync
 CAT304 feasibility study of a low-cost camera-and-voice interface for people with visual impairments. It is **not** a safe navigation aid.
 
-Pipeline: camera (`src/capture.py`) -> YOLO11n detection & persistence filter (`src/detection.py`) -> five-class priority (`modules/obstacle_analyzer.py`) & optional ArUco checkpoint/route (`modules/direction_checkpoint.py`) -> priority TTS (`modules/tts`).
+Pipeline: camera (`src/capture.py`) -> YOLO11n detection & persistence filter (`src/detection.py`) -> five-class priority (`src/obstacle_analyzer.py`) & optional ArUco checkpoint/route (`src/navigation/`) -> priority TTS (`src/tts/`).
 
 Only YOLO11n is machine learning; persistence filtering, priority rules, ArUco checkpoint matching (classical CV), and speech selection are rule-based.
 
@@ -15,17 +15,17 @@ python -m pip install -r requirements-gpu.txt      # optional: tested CUDA 13.2 
 
 ## Run
 ```powershell
-$env:CAM_INDEX = "1"                          # find yours with: python scripts\find_cam.py
-python main.py                                # live camera (YOLO11n)
-python main.py --source "http://...:8080/video"  # IP camera stream or video file
-python main.py --fake --no-voice              # FakeDetector scenario (no camera/YOLO)
-python main.py --route basic                  # obstacle + 3-marker ArUco route guidance
-python main.py --route lounge                 # obstacle + 6-marker branching lounge route
+$env:CAM_INDEX = "1"                                  # find yours with: python scripts\camera\find_cam.py
+python main.py                                        # live camera (YOLO11n)
+python main.py --source "http://...:8080/video"       # IP camera stream or video file
+python main.py --fake --no-voice                      # FakeDetector scenario (no camera/YOLO)
+python main.py --route basic                          # obstacle + 3-marker ArUco route (DICT_4X4_50)
+python main.py --route lounge                         # obstacle + 6-marker lounge route (DICT_4X4_100)
 
-python -m scripts.checkpoint_demo             # Module 2 sample route (no camera/YOLO)
-python -m scripts.checkpoint_demo --lounge    # Module 2 branching lounge route sample
-python -m modules.tts --engine console        # Module 3 interactive TTS demo (no audio)
-python -m scripts.tts_replay                  # Module 3 baseline vs suppression replay
+python -m scripts.navigation.checkpoint_demo          # Module 2 sample route (no camera/YOLO)
+python -m scripts.navigation.checkpoint_demo --lounge # Module 2 branching lounge route sample
+python -m src.tts --engine console                    # Module 3 interactive TTS demo (no audio)
+python -m scripts.tts.replay                          # Module 3 baseline vs suppression replay
 ```
 Keys in the `main.py` debug preview window (wearer hears speech only):
 - `q`: quit
@@ -36,8 +36,6 @@ Keys in the `main.py` debug preview window (wearer hears speech only):
 
 Each `main.py` run writes a CSV (`time`, `fps`, `latency_ms`, `n_detections`, `message`, `checkpoint_status`) to `logs/`.
 
-Camera & detector scripts (read `CAM_INDEX`): `scripts/find_cam.py`, `scripts/preview.py`, `scripts/fps_test.py`, `scripts/marker_test.py`, `scripts/run_detector.py`, `scripts/fake_demo.py`, `scripts/checkpoint_demo.py`.
-
 ## Tests
 ```powershell
 .\venv\Scripts\python.exe -m unittest discover -s tests -t . -v
@@ -46,15 +44,19 @@ Camera & detector scripts (read `CAM_INDEX`): `scripts/find_cam.py`, `scripts/pr
 ## Project layout
 | Path | Purpose |
 |---|---|
-| `src/` | Module 1 YOLO11n detector, threaded camera capture, persistence filter, fake detector, evaluation, overlay, central `src/config.py` |
-| `modules/obstacle_analyzer.py` | Rule-based priority helper restricted to the five target classes |
-| `modules/direction_checkpoint.py`, `modules/lounge.py` | ArUco checkpoint reader, linear & branching route state machines |
-| `modules/routes/route.json`, `modules/routes/lounge.json` | Checkpoint and lounge route cue configurations |
-| `modules/voice_guidance.py`, `modules/tts/` | Thread-safe priority TTS queue, cooldown suppression, staleness check, `pyttsx3` Zira engine |
-| `main.py`, `ui/dashboard.py` | Pipeline integration, team debug overlay, logging |
-| `scripts/`, `sample_data/` | Camera diagnostics, detector evaluation/demos, checkpoint demo, TTS replay & sample sequence |
+| `main.py` | Main pipeline entry point |
+| `src/config.py` | Single central configuration for all modules |
+| `src/capture.py`, `src/detection.py`, `src/detection_types.py`, `src/fake_detector.py`, `src/evaluation.py`, `src/overlay.py` | Module 1: threaded capture, YOLO11n detector, persistence filter, fake detector, evaluation, detector overlay |
+| `src/obstacle_analyzer.py` | Rule-based priority helper restricted to the five target classes |
+| `src/navigation/` | Module 2: ArUco checkpoint reader (`direction_checkpoint.py`), `LoungeRoute` (`lounge.py`), and `routes/*.json` |
+| `src/voice_guidance.py`, `src/tts/` | Module 3: `VoiceGuidance` facade and priority TTS engine (`pyttsx3` Zira, cooldown, staleness check) |
+| `src/dashboard.py` | Team debug overlay (scaled boxes, zone guides, status bar, wrapped route/message banner) |
+| `scripts/camera/` | Camera diagnostics (`find_cam.py`, `preview.py`, `fps_test.py`, `marker_test.py`) |
+| `scripts/detection/` | Detector demos, evaluation, dataset import, threshold tuning (`run_detector.py`, `fake_demo.py`, etc.) |
+| `scripts/navigation/` | Standalone ArUco checkpoint demo (`checkpoint_demo.py`) |
+| `scripts/tts/` | TTS checks & replay (`check_output.py`, `replay.py`, `simulate_detector.py`, `stress_interrupt.py`) |
 | `tests/` | Unit and integration tests for all modules and UI |
-| `docs/` | Detailed Module 2 checkpoint & Module 3 TTS guides |
+| `docs/`, `sample_data/` | Module 2 & 3 guides and sample TTS replay sequence |
 
 ## Notes
 - Tested on Windows, Python 3.12.

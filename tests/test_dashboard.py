@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 
 from src.detection_types import Detection
-from ui.dashboard import _format_checkpoint_status, _wrap_banner, draw
+from src.dashboard import _format_checkpoint_status, _wrap_banner, draw
 
 
 class TestDashboard(unittest.TestCase):
