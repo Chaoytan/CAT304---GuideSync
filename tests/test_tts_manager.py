@@ -283,7 +283,7 @@ class TestTtsManager(unittest.TestCase):
             self.assertTrue(m.wait_until_idle(2))
             (event,) = m.spoken_log()
         self.assertEqual(eng.spoken, ["Chair, right of view."])
-        self.assertGreaterEqual(event["latency_s"], 0.3)
+        self.assertGreaterEqual(event["latency_s"], 0.299)  # tolerance for clock rounding
 
     def test_explicit_created_at_overrides_detector_timestamp(self):
         eng, m = make()

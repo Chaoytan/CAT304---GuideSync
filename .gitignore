@@ -7,6 +7,8 @@ __pycache__/
 data/
 logs/
 *.pt
+# Exception: the final fine-tuned model the application needs
+!models/yolo11n_guidesync_v1.pt
 marker_*.png
 module2_markers/
 lounge_markers/
