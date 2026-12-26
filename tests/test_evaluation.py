@@ -5,7 +5,6 @@ Run from the project folder:
 """
 
 import os
-import sys
 import tempfile
 import unittest
 from collections import defaultdict

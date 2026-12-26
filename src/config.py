@@ -109,10 +109,6 @@ TTS_OBJECT_TTL_S = 2.0
 REPEAT_COOLDOWN_S = 5.0
 LOG_DIR = "logs"
 
-# Used by ui/dashboard.py zone guide lines
-LEFT_BOUNDARY = ZONE_LEFT_END
-RIGHT_BOUNDARY = ZONE_RIGHT_START
-
 
 def snapshot() -> Dict[str, object]:
     """Return all settings as a dictionary, to save with each run's results."""

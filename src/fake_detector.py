@@ -34,7 +34,6 @@ from .detection_types import ZONES, Detection
 
 CAMERA_LOST = "CAMERA_LOST"
 FRAME_WIDTH = 640  # same as config.INPUT_WIDTH; boxes are in this frame
-FRAME_HEIGHT = 360
 VALID_CLASSES = ("person", "chair", "backpack", "bottle", "dining table")
 
 

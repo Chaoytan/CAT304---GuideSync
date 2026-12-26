@@ -2,9 +2,8 @@ import re
 import unittest
 
 from main import run_tick_stream
-from src.tts import AdapterOptions, FakeEngine, KIND_OBJECT, SpeechConfig, SpeechManager
+from src.tts import FakeEngine, SpeechManager
 from src.voice_guidance import VoiceGuidance
-from src import config
 from src.detection import PersistenceFilter
 from src.fake_detector import DEMO_LENGTH_S, DEMO_SCENARIO, FakeDetector
 
@@ -16,16 +15,7 @@ class _FakeEngineVoice(VoiceGuidance):
 
     def __init__(self) -> None:
         self.fake_engine = FakeEngine(duration=0.0)
-        cfg = SpeechConfig(
-            cooldown_s=config.REPEAT_COOLDOWN_S,
-            adapter_options=AdapterOptions(
-                frame_width=config.INPUT_WIDTH,
-                labels=config.TARGET_CLASSES,
-                label_priorities=config.TTS_LABEL_PRIORITIES,
-            ),
-        )
-        cfg.ttl_by_kind[KIND_OBJECT] = config.TTS_OBJECT_TTL_S
-        super().__init__(speech_config=cfg)
+        super().__init__()
 
     def start(self) -> "_FakeEngineVoice":
         if self._manager is None:

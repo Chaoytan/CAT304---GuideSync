@@ -33,7 +33,7 @@ from src import dashboard
 from src.navigation.direction_checkpoint import MarkerReader, Route
 from src.navigation.lounge import LoungeRoute
 from src.obstacle_analyzer import prioritize
-from src.tts import KIND_SYSTEM, AdapterOptions, SpeechConfig
+from src.tts import KIND_SYSTEM
 from src.voice_guidance import PrintBackend, VoiceGuidance
 
 
@@ -152,19 +152,24 @@ def _handle_key(key: int, voice: VoiceGuidance, route, checkpoint: dict | None, 
 
 
 def _build_voice(no_voice: bool) -> VoiceGuidance:
-    speech_cfg = SpeechConfig(
-        cooldown_s=config.REPEAT_COOLDOWN_S,
-        adapter_options=AdapterOptions(
-            frame_width=config.INPUT_WIDTH,
-            labels=config.TARGET_CLASSES,
-            label_priorities=config.TTS_LABEL_PRIORITIES,
-        ),
+    return VoiceGuidance(backend_factory=PrintBackend if no_voice else None).start()
+
+
+def _show(frame: Frame, accepted, fps: float, latency_ms: float, voice: VoiceGuidance, checkpoint, status: str) -> int:
+    """Draw the team debug window and return the pressed key code."""
+    spoken_log = voice.manager.spoken_log()
+    view = dashboard.draw(
+        frame.image,
+        accepted,
+        fps=fps,
+        latency_ms=latency_ms,
+        muted=voice.muted,
+        checkpoint=checkpoint,
+        camera_status=status,
+        last_message=spoken_log[-1]["text"] if spoken_log else "",
     )
-    speech_cfg.ttl_by_kind["object"] = config.TTS_OBJECT_TTL_S
-    return VoiceGuidance(
-        backend_factory=PrintBackend if no_voice else None,
-        speech_config=speech_cfg,
-    ).start()
+    cv2.imshow("GuideSync", view)
+    return cv2.waitKey(1) & 0xFF
 
 
 def handle_camera_status(
@@ -286,22 +291,8 @@ def main() -> None:
 
                 if status != "ok" or frame is None or frame.frame_id == last_id:
                     if not args.no_ui and last_frame is not None:
-                        spoken_log = voice.manager.spoken_log()
-                        view = dashboard.draw(
-                            last_frame.image,
-                            last_accepted if status == "ok" else [],
-                            None,
-                            fps,
-                            0.0,
-                            voice.muted,
-                            checkpoint=last_checkpoint if status == "ok" else None,
-                            camera_status=status,
-                            last_message=spoken_log[-1]["text"] if spoken_log else "",
-                        )
-                        cv2.imshow("GuideSync", view)
-                        keep_running, last_checkpoint = _handle_key(
-                            cv2.waitKey(1) & 0xFF, voice, route, last_checkpoint, args.route
-                        )
+                        key = _show(last_frame, last_accepted, fps, 0.0, voice, last_checkpoint, status)
+                        keep_running, last_checkpoint = _handle_key(key, voice, route, last_checkpoint, args.route)
                         if not keep_running:
                             break
                     time.sleep(0.02 if status != "ok" else 0.005)
@@ -339,20 +330,7 @@ def main() -> None:
                 ])
 
                 if not args.no_ui:
-                    spoken_log = voice.manager.spoken_log()
-                    view = dashboard.draw(
-                        frame.image,
-                        accepted,
-                        None,
-                        fps,
-                        dt * 1000,
-                        voice.muted,
-                        checkpoint=checkpoint,
-                        camera_status=status,
-                        last_message=spoken_log[-1]["text"] if spoken_log else "",
-                    )
-                    cv2.imshow("GuideSync", view)
-                    key = cv2.waitKey(1) & 0xFF
+                    key = _show(frame, accepted, fps, dt * 1000, voice, checkpoint, status)
                     keep_running, last_checkpoint = _handle_key(key, voice, route, checkpoint, args.route)
                     if not keep_running:
                         break

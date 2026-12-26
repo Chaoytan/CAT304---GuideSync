@@ -5,7 +5,7 @@ then prints, for each of the five classes, in how many processed frames it
 was detected, its confidence range and its zones, plus detector FPS and
 YOLO call time. It also prints the software and hardware versions.
 
-This is a quick look at what the pretrained model finds on this camera.
+This is a quick look at what the configured model finds on this camera.
 It is NOT a precision/recall measurement (that needs labelled images and
 evaluate.py, task 7).
 

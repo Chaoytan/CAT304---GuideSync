@@ -1,4 +1,4 @@
-"""Module 3 - voice guidance facade over ``modules.tts``.
+"""Module 3 - voice guidance facade over ``src.tts``.
 
 Provides ``VoiceGuidance`` backed by ``SpeechManager`` (priority queue,
 cooldown suppression, object staleness filtering, repeat/summary requests, and
@@ -175,6 +175,6 @@ class VoiceGuidance:
 
 if __name__ == "__main__":
     with VoiceGuidance() as voice:
-        for msg in ["Person ahead, very close", "Chair on your left", "Car on your right, near"]:
+        for msg in ["Person, centre of view.", "Chair, left of view.", "Bottle, right of view."]:
             voice.speak(msg)
             time.sleep(3)

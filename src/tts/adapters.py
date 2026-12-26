@@ -27,7 +27,6 @@ from .message import (
     KIND_OBJECT,
     KIND_ROUTE,
     KIND_SYSTEM,
-    KIND_TEXT,
     Message,
     Priority,
 )
@@ -480,4 +479,3 @@ __all__ = [
     "AdapterOptions", "SYSTEM_PHRASES", "UnsupportedInputError",
     "clear_custom_adapters", "normalize", "register_adapter",
 ]
-_ = KIND_TEXT  # re-exported for convenience

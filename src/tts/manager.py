@@ -84,7 +84,6 @@ class SpeechManager:
         self._cond = threading.Condition()
         self._pending: List[Message] = []
         self._current: Optional[Message] = None
-        self._current_start: Optional[float] = None
         self._last_spoken_end: Dict[str, float] = {}
         self._last_spoken_msg: Optional[Message] = None
         self._scene: Dict[str, Message] = {}
@@ -200,8 +199,6 @@ class SpeechManager:
                         self._log_event("dropped", old, reason="replaced")
                         reason = "replaced"
                         break
-                else:
-                    pass
             if reason == "queued":
                 self._pending.append(msg)
                 if len(self._pending) > cfg.max_queue:
@@ -226,9 +223,8 @@ class SpeechManager:
         if cur is None:
             return
         wants = new.interrupt or (self.config.critical_interrupts and new.priority >= Priority.CRITICAL)
-        if wants and new.priority >= cur.priority and new.priority > Priority.LOW - 1:
-            if cur.priority < Priority.CRITICAL or new.priority >= Priority.CRITICAL:
-                self.engine.interrupt()
+        if wants and new.priority >= cur.priority:
+            self.engine.interrupt()
 
     # ================================================================== user controls
     def pause(self) -> None:
@@ -445,7 +441,6 @@ class SpeechManager:
                     self._cond.notify_all()
                     return
                 self._current = msg
-                self._current_start = None
                 self.engine.clear_interrupt()
 
             onset: Dict[str, float] = {}

@@ -7,8 +7,6 @@ Run from the project folder:
     python -m unittest discover tests -v
 """
 
-import os
-import sys
 import unittest
 
 import numpy as np

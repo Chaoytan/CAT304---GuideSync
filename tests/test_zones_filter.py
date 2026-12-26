@@ -4,8 +4,6 @@ Run from the project folder:
     python -m unittest discover tests -v
 """
 
-import os
-import sys
 import unittest
 
 from src.detection import Detection, PersistenceFilter, zone_for_box

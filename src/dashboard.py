@@ -63,7 +63,6 @@ def _format_checkpoint_status(checkpoint: dict) -> str:
 def draw(
     frame,
     detections,
-    decision=None,
     fps=0.0,
     latency_ms=0.0,
     muted=False,
@@ -110,9 +109,6 @@ def draw(
     if checkpoint and checkpoint.get("text"):
         banner = checkpoint["text"]
         banner_colour = (0, 220, 255)
-    elif decision:
-        banner = decision["message"]
-        banner_colour = PRIORITY_COLOURS.get(decision["priority"], (255, 255, 255))
     elif last_message:
         banner = last_message
 

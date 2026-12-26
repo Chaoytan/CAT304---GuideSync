@@ -2,7 +2,7 @@
 
 All rules here are deterministic (no machine learning) and intentionally make
 no proximity or distance claims. Persistence filtering and speech cooldown/
-wording are handled by ``src.detection.PersistenceFilter`` and ``modules.tts``.
+wording are handled by ``src.detection.PersistenceFilter`` and ``src.tts``.
 """
 from __future__ import annotations
 
