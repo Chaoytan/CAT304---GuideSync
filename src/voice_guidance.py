@@ -141,8 +141,12 @@ class VoiceGuidance:
 
     # --- speaking -----------------------------------------------------------
     def speak(self, decision: Any, **kwargs: Any) -> None:
-        """Submit text, obstacle decisions, checkpoint events, or system notices."""
-        if decision is None or self.muted:
+        """Submit text, obstacle decisions, checkpoint events, or system notices.
+
+        Muting is left to ``SpeechManager``: it rejects routine speech while paused
+        but still lets critical notices (e.g. camera lost) through.
+        """
+        if decision is None:
             return
         self.manager.submit(decision, **kwargs)
 

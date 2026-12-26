@@ -57,12 +57,15 @@ class TestPipelineIntegration(unittest.TestCase):
             voice.stop()
 
         loss_notice = "Camera disconnected. Object announcements stopped."
+        restored_notice = "Camera reconnected."
         self.assertEqual(spoken.count(loss_notice), 1)
+        self.assertEqual(spoken.count(restored_notice), 1)
 
         loss_idx = spoken.index(loss_notice)
         before_loss = spoken[:loss_idx]
         after_loss = spoken[loss_idx + 1:]
 
+        self.assertIn(restored_notice, after_loss)
         self.assertTrue(before_loss, "Expected object announcement before camera loss")
         self.assertTrue(
             any(msg.lower().startswith("backpack") for msg in after_loss),
@@ -74,7 +77,7 @@ class TestPipelineIntegration(unittest.TestCase):
             self.assertNotIn("near", low)
             self.assertNotIn("close", low)
             self.assertIsNone(re.search(r"\d+\s*m\b", low), f"Unexpected distance claim in {msg!r}")
-            if msg != loss_notice:
+            if msg not in (loss_notice, restored_notice):
                 self.assertTrue(
                     any(low.startswith(cls) for cls in ALLOWED_PREFIXES),
                     f"Unexpected class spoken: {msg!r}",

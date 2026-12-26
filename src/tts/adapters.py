@@ -278,7 +278,8 @@ def _system_message(d: Mapping) -> Message:
     if custom:
         text = str(custom)
     msg = Message(text=text, priority=prio, key=f"system:{event or 'generic'}",
-                  kind=KIND_SYSTEM, meta={"event": event})
+                  kind=KIND_SYSTEM, meta={"event": event},
+                  bypass_cooldown=bool(d.get("bypass_cooldown", False)))
     if d.get("priority") is not None:
         msg.priority = Priority.parse(d["priority"])
     return msg

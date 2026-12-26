@@ -33,7 +33,7 @@ from src import dashboard
 from src.navigation.direction_checkpoint import MarkerReader, Route
 from src.navigation.lounge import LoungeRoute
 from src.obstacle_analyzer import prioritize
-from src.tts import AdapterOptions, SpeechConfig
+from src.tts import KIND_SYSTEM, AdapterOptions, SpeechConfig
 from src.voice_guidance import PrintBackend, VoiceGuidance
 
 
@@ -167,14 +167,43 @@ def _build_voice(no_voice: bool) -> VoiceGuidance:
     ).start()
 
 
-def handle_camera_status(status: str, prev_status: str, voice: VoiceGuidance, route=None) -> str:
-    """Cancel queued object cues and announce camera_lost once on ok -> lost."""
+def handle_camera_status(
+    status: str,
+    prev_status: str,
+    voice: VoiceGuidance,
+    route=None,
+    persistence: PersistenceFilter | None = None,
+) -> str:
+    """Announce camera loss and recovery once each, and drop state from before the loss.
+
+    Both notices skip the repeat cooldown and are heard while muted, so the last
+    thing the wearer hears always matches the real camera state.
+    """
     if status == "lost" and prev_status != "lost":
         voice.cancel_objects("camera_lost")
-        voice.speak({"type": "system", "event": "camera_lost"})
+        # A "reconnected" notice still waiting to be spoken is no longer true.
+        voice.manager.cancel_pending([KIND_SYSTEM], interrupt_current=False, reason="camera_lost")
+        voice.speak({"type": "system", "event": "camera_lost", "bypass_cooldown": True})
+        if persistence is not None:
+            persistence.reset()
         if route is not None:
-            route.reset()
+            # Keep confirmed progress; only withdraw the cue that was visible.
+            route.observe([])
+    elif status == "ok" and prev_status == "lost":
+        voice.speak({
+            "type": "system",
+            "event": "camera_restored",
+            "priority": "USER_REQUEST",  # lowest priority that is spoken while muted
+            "bypass_cooldown": True,
+        })
     return status
+
+
+def announce_failure(voice: VoiceGuidance, timeout_s: float = 5.0) -> None:
+    """Tell the wearer that detection has stopped before the program exits on an error."""
+    voice.cancel_objects("detector_error")
+    voice.speak({"type": "system", "event": "detector_error"})
+    voice.manager.wait_until_idle(timeout_s)
 
 
 def run_tick_stream(
@@ -189,7 +218,7 @@ def run_tick_stream(
     prev_status = "ok"
     for tick in ticks:
         t0 = time.perf_counter()
-        prev_status = handle_camera_status(tick.camera_status, prev_status, voice)
+        prev_status = handle_camera_status(tick.camera_status, prev_status, voice, persistence=persistence)
         if tick.camera_status != "ok":
             continue
 
@@ -235,6 +264,7 @@ def main() -> None:
             cam = _SourceCapture(args.source) if args.source is not None else Camera(camera_index_from_env())
             cam.start()
             _warm_up(cam, detector)
+            voice.speak({"type": "system", "event": "started"})
 
             fps, last_id, prev_status = 0.0, -1, "ok"
             last_frame = None
@@ -244,7 +274,7 @@ def main() -> None:
             while True:
                 frame = cam.get_latest()
                 status = cam.status
-                prev_status = handle_camera_status(status, prev_status, voice, route)
+                prev_status = handle_camera_status(status, prev_status, voice, route, persistence)
                 if status != "ok":
                     last_accepted = []
                     last_checkpoint = None
@@ -328,6 +358,9 @@ def main() -> None:
                         break
     except KeyboardInterrupt:
         pass
+    except Exception:
+        announce_failure(voice)
+        raise
     finally:
         if cam is not None:
             cam.stop()

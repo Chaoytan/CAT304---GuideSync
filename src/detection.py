@@ -156,6 +156,10 @@ class PersistenceFilter:
         self.history.append({d.class_name for d in detections})
         return [d for d in detections if self.count(d.class_name) >= self.min_frames]
 
+    def reset(self) -> None:
+        """Forget all previous frames, e.g. after the camera was lost."""
+        self.history.clear()
+
     def count(self, class_name: str) -> int:
         """Number of frames in the window where `class_name` was detected."""
         return sum(class_name in frame_classes for frame_classes in self.history)
