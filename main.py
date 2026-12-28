@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import csv
 import os
+import threading
 import time
 from datetime import datetime
 from typing import Iterable, Optional
@@ -38,15 +39,23 @@ from src.voice_guidance import PrintBackend, VoiceGuidance
 
 
 class _SourceCapture:
-    """Video/IP-stream adapter matching Camera's start/get_latest/status/stop surface."""
+    """Video file, webcam or IP stream with Camera's start/get_latest/status/stop surface.
+
+    A video file is read frame by frame. A webcam or stream is read in a background
+    thread that keeps only the newest frame, so slow detection never leaves the
+    picture and the speech behind on old frames.
+    """
 
     def __init__(self, source: str) -> None:
-        self._raw_source = source
         self._source = int(source) if source.isdigit() else source
         self._is_file = isinstance(self._source, str) and os.path.exists(self._source)
         self._cap: Optional[cv2.VideoCapture] = None
-        self._frame_id = 0
-        self.status = "stopped"
+        self._latest: Optional[Frame] = None
+        self._next_id = 0
+        self._last_frame_time = 0.0
+        self._failed = False
+        self._running = False
+        self._thread: Optional[threading.Thread] = None
         self.ended = False
 
     def _open(self) -> cv2.VideoCapture:
@@ -63,42 +72,62 @@ class _SourceCapture:
         self._cap = self._open()
         if not self._cap.isOpened():
             raise RuntimeError(f"Could not open video source: {self._source!r}")
-        self.status = "ok"
+        self._last_frame_time = time.monotonic()
+        self._running = True
+        if not self._is_file:
+            self._thread = threading.Thread(target=self._reader_loop, daemon=True)
+            self._thread.start()
+
+    def _read(self) -> bool:
+        """Read one frame into ``_latest``; return False if the source gave none."""
+        ok, image = self._cap.read()
+        self._failed = not ok or image is None
+        if self._failed:
+            return False
+        self._latest = Frame(self._next_id, time.monotonic(), image)
+        self._last_frame_time = self._latest.timestamp
+        self._next_id += 1
+        return True
+
+    def _reader_loop(self) -> None:
+        """Keep the newest frame of a live source, and reopen the source when it is lost."""
+        while self._running:
+            if not self._read():
+                self._cap.release()
+                time.sleep(config.CAMERA_REOPEN_INTERVAL_S)
+                if self._running:
+                    self._cap = self._open()
+        self._cap.release()
+
+    @property
+    def status(self) -> str:
+        """Return "ok", "lost" or "stopped"."""
+        if not self._running:
+            return "stopped"
+        stalled = not self._is_file and time.monotonic() - self._last_frame_time > config.CAMERA_LOSS_TIMEOUT_S
+        return "lost" if self._failed or stalled else "ok"
 
     def get_latest(self) -> Optional[Frame]:
-        if self._cap is None:
-            if not self._is_file and not self.ended:
-                self._cap = self._open()
-                if not self._cap.isOpened():
-                    self._cap.release()
-                    self._cap = None
-                    return None
-            else:
+        """Return the newest live frame, or the next frame of a video file."""
+        if self._is_file:
+            if self.ended or not self._running:
                 return None
-
-        ok, image = self._cap.read()
-        if not ok or image is None:
-            self.status = "lost"
-            if self._is_file:
+            if not self._read():
                 self.ended = True
-            else:
-                self._cap.release()
-                self._cap = None
-            return None
-
-        frame = Frame(self._frame_id, time.monotonic(), image)
-        self._frame_id += 1
-        self.status = "ok"
-        return frame
+                return None
+        return self._latest
 
     def stop(self) -> None:
-        self.status = "stopped"
-        if self._cap is not None:
+        self._running = False
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)  # the thread releases the source itself
+            self._thread = None
+        elif self._cap is not None:
             self._cap.release()
-            self._cap = None
 
 
 WINDOW_NAME = "GuideSync"
+IDLE_REDRAW_S = 0.1  # redraw this often while waiting for a new frame
 
 
 def parse_args() -> argparse.Namespace:
@@ -172,7 +201,6 @@ def _build_voice(no_voice: bool) -> VoiceGuidance:
 
 def _show(frame: Frame, accepted, fps: float, latency_ms: float, voice: VoiceGuidance, checkpoint, status: str, route, route_mode: str) -> int:
     """Draw the team debug window and return the pressed key code."""
-    spoken_log = voice.manager.spoken_log()
     view = dashboard.draw(
         frame.image,
         accepted,
@@ -181,7 +209,7 @@ def _show(frame: Frame, accepted, fps: float, latency_ms: float, voice: VoiceGui
         muted=voice.muted,
         checkpoint=checkpoint,
         camera_status=status,
-        last_message=spoken_log[-1]["text"] if spoken_log else "",
+        last_message=voice.manager.last_spoken_text,
         cooldowns=voice.object_cooldowns(),
         route_mode=route_mode,
         progress=route.progress() if route is not None else (),
@@ -294,7 +322,7 @@ def main() -> None:
             voice.speak({"type": "system", "event": "started"})
 
             fps, latency_ms, last_id, prev_status = 0.0, 0.0, -1, "ok"
-            last_frame = None
+            last_frame, last_shown = None, 0.0
             last_accepted = []
             last_checkpoint = None
             if not args.no_ui:
@@ -315,7 +343,11 @@ def main() -> None:
 
                 if status != "ok" or frame is None or frame.frame_id == last_id:
                     if not args.no_ui and last_frame is not None:
-                        key = _show(last_frame, last_accepted, fps, latency_ms, voice, last_checkpoint, status, route, args.route)
+                        if time.monotonic() - last_shown >= IDLE_REDRAW_S:
+                            key = _show(last_frame, last_accepted, fps, latency_ms, voice, last_checkpoint, status, route, args.route)
+                            last_shown = time.monotonic()
+                        else:
+                            key = cv2.waitKey(1) & 0xFF
                         keep_running, last_checkpoint = _handle_key(key, voice, route, last_checkpoint, args.route)
                         if not keep_running:
                             break
@@ -356,6 +388,7 @@ def main() -> None:
 
                 if not args.no_ui:
                     key = _show(frame, accepted, fps, latency_ms, voice, checkpoint, status, route, args.route)
+                    last_shown = time.monotonic()
                     keep_running, last_checkpoint = _handle_key(key, voice, route, checkpoint, args.route)
                     if not keep_running:
                         break

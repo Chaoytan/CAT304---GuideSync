@@ -354,6 +354,12 @@ class SpeechManager:
     def spoken_log(self) -> List[Dict[str, Any]]:
         return [e for e in self.get_log() if e["event"] == "spoken"]
 
+    @property
+    def last_spoken_text(self) -> str:
+        """The last message that was spoken completely, without copying the whole log."""
+        last = self._last_spoken_msg
+        return last.text if last is not None else ""
+
     def stats(self) -> Dict[str, Any]:
         """Counts, drop reasons and onset-latency percentiles (successful events only)."""
         log = self.get_log()

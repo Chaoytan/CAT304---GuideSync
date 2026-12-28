@@ -80,7 +80,10 @@ class TestWindow(unittest.TestCase):
 
         for source, asks in (("0", True), ("http://camera/video", False)):
             with self.subTest(source=source), patch.object(main.cv2, "VideoCapture") as capture:
-                main._SourceCapture(source).start()
+                capture.return_value.read.return_value = (True, black(10, 10))
+                camera = main._SourceCapture(source)
+                camera.start()
+                camera.stop()
                 sizes = [c.args for c in capture.return_value.set.call_args_list]
                 self.assertEqual((main.cv2.CAP_PROP_FRAME_WIDTH, 1920) in sizes, asks)
 
@@ -190,7 +193,7 @@ class TestShow(unittest.TestCase):
         from src.capture import Frame
 
         voice = MagicMock(muted=False)
-        voice.manager.spoken_log.return_value = [{"text": "Person, centre of view."}]
+        voice.manager.last_spoken_text = "Person, centre of view."
         for mode in ("none", "basic", "lounge"):
             route = None if mode == "none" else Route() if mode == "basic" else LoungeRoute()
             for status in ("ok", "lost"):
