@@ -1,36 +1,104 @@
-"""Team debug overlay (OpenCV window; wearer hears speech only)."""
+"""Team dashboard (OpenCV window; the wearer hears speech only).
+
+Layout: status, route progress and keys in a panel on the left, the camera
+picture on the right, and the last message in a bar below the picture. Only
+detection labels, zone captions and the camera-lost notice are drawn on the
+picture itself.
+"""
 from __future__ import annotations
 
-import textwrap
+from collections.abc import Iterable, Sequence
 from functools import lru_cache
+from typing import NamedTuple
 
 import cv2
 import numpy as np
+from PIL import Image, ImageDraw, ImageFont
 
-from src.obstacle_analyzer import get_priority
 from src import config
+from src.obstacle_analyzer import PRIORITY_RANK, get_priority
 
-PRIORITY_COLOURS = {  # BGR
-    "high": (0, 0, 255),
-    "medium": (0, 165, 255),
-    "low": (0, 200, 0),
+
+def _bgr(hex_colour: str) -> tuple[int, int, int]:
+    """Convert 'RRGGBB' to an OpenCV colour."""
+    r, g, b = bytes.fromhex(hex_colour)
+    return b, g, r
+
+
+BACKGROUND = _bgr("16191F")
+SURFACE = _bgr("20252E")
+BORDER = _bgr("3A4250")
+TEXT = _bgr("F1F4F8")
+MUTED_TEXT = _bgr("9AA4B2")
+DISABLED = _bgr("5B6472")
+ACCENT = _bgr("2DD4BF")
+WARNING = _bgr("FF9F43")
+ERROR = _bgr("E5484D")  # only for problems, never for ordinary detections
+PRIORITY_COLOURS = {
+    "high": _bgr("FFD43B"),
+    "medium": _bgr("4CC9F0"),
+    "low": _bgr("C3CAD5"),
 }
-_FONT = cv2.FONT_HERSHEY_SIMPLEX
-WINDOW_SIZE = (1440, 640)  # starting size; the operator can resize the window
 
-GENERAL_KEYS = ("m = mute / unmute", "v = repeat message", "s = summary", "q = quit")
-ROUTE_KEYS = ("c = confirm checkpoint", "x = reset route")
-LOUNGE_KEYS = ("l / r = left / right",)
+WINDOW_SIZE = (1920, 1080)  # size when full screen is off; the operator can resize the window
+MIN_PICTURE_HEIGHT = 720  # smaller video is enlarged, so the text stays readable
+MAX_ROUTE_ROWS = 6
+_FONT_FILES = {False: ("segoeui.ttf", "DejaVuSans.ttf"), True: ("segoeuib.ttf", "DejaVuSans-Bold.ttf")}
+
+
+class Key(NamedTuple):
+    """One line of the key guide."""
+
+    letters: str  # each letter is one key
+    label: str
+    needs_status: str = ""  # checkpoint status in which the key works; empty = always
+
+
+GENERAL_KEYS = (
+    Key("m", "Mute / unmute"), Key("v", "Repeat message"), Key("s", "Summary"), Key("f", "Full screen on / off"),
+    Key("q", "Quit"),
+)
+ROUTE_KEYS = (Key("c", "Confirm checkpoint", "expected_visible"), Key("x", "Reset route"))
+LOUNGE_KEYS = (Key("lr", "Choose left / right", "choice_visible"),)
 
 
 def open_window(name: str) -> None:
-    """Open a resizable window, so the 1080p dashboard is not cut off on a laptop screen."""
+    """Open the dashboard window in full screen."""
     cv2.namedWindow(name, cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
     cv2.resizeWindow(name, *WINDOW_SIZE)
+    toggle_full_screen(name)
 
 
-def keys_for_route(route_mode: str) -> tuple[str, ...]:
-    """Return the key descriptions that apply to the chosen --route option."""
+def toggle_full_screen(name: str) -> None:
+    """Switch between full screen and a normal, resizable window."""
+    full = cv2.getWindowProperty(name, cv2.WND_PROP_FULLSCREEN) == cv2.WINDOW_FULLSCREEN
+    cv2.setWindowProperty(name, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_NORMAL if full else cv2.WINDOW_FULLSCREEN)
+
+
+def fit_to_size(view: np.ndarray, width: int, height: int) -> np.ndarray:
+    """Scale the dashboard to a window size without stretching it; the rest stays dark."""
+    h, w = view.shape[:2]
+    scale = min(width / w, height / h)
+    new_w, new_h = max(1, round(w * scale)), max(1, round(h * scale))
+    out = np.empty((height, width, 3), dtype=np.uint8)
+    cv2.rectangle(out, (0, 0), (width, height), BACKGROUND, -1)
+    x, y = (width - new_w) // 2, (height - new_h) // 2
+    method = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
+    out[y:y + new_h, x:x + new_w] = cv2.resize(view, (new_w, new_h), interpolation=method)
+    return out
+
+
+def show(name: str, view: np.ndarray) -> None:
+    """Show the dashboard, scaled here because OpenCV's own window scaling is rough and may stretch it."""
+    try:
+        _, _, width, height = cv2.getWindowImageRect(name)
+    except cv2.error:  # the window was closed; imshow opens it again
+        width = height = 0
+    cv2.imshow(name, fit_to_size(view, width, height) if min(width, height) >= 100 else view)
+
+
+def keys_for_route(route_mode: str) -> tuple[Key, ...]:
+    """Return the keys that apply to the chosen --route option."""
     if route_mode == "lounge":
         return ROUTE_KEYS + LOUNGE_KEYS + GENERAL_KEYS
     if route_mode == "basic":
@@ -38,144 +106,299 @@ def keys_for_route(route_mode: str) -> tuple[str, ...]:
     return GENERAL_KEYS
 
 
+# ---------- Text ----------
+
+@lru_cache(maxsize=64)
+def _font(size: int, bold: bool):
+    for name in _FONT_FILES[bold]:
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    return ImageFont.load_default(size)
+
+
+def _text_width(text: str, size: int, bold: bool = False) -> int:
+    return int(np.ceil(_font(size, bold).getlength(text)))
+
+
+@lru_cache(maxsize=512)
+def _text_mask(text: str, size: int, bold: bool) -> np.ndarray:
+    """Draw text once as an opacity mask (0 to 1); cached, because most text repeats every frame."""
+    font = _font(size, bold)
+    ascent, descent = font.getmetrics()
+    mask = Image.new("L", (max(1, _text_width(text, size, bold)), ascent + descent))
+    ImageDraw.Draw(mask).text((0, 0), text, font=font, fill=255)
+    return np.asarray(mask, dtype=np.float32)[..., None] / 255
+
+
+def _surface(height: int, width: int) -> np.ndarray:
+    """Return an empty panel in the background colour (cv2 fills much faster than NumPy)."""
+    image = np.empty((height, width, 3), dtype=np.uint8)
+    cv2.rectangle(image, (0, 0), (width, height), SURFACE, -1)
+    return image
+
+
+def _put(image: np.ndarray, text: str, x: int, middle: int, size: int, colour, bold: bool = False) -> None:
+    """Draw text starting at ``x`` and vertically centred on ``middle``."""
+    mask = _text_mask(text, size, bold)
+    y = middle - mask.shape[0] // 2
+    top, left = max(0, -y), max(0, -x)
+    area = image[max(0, y):max(0, y + mask.shape[0]), max(0, x):max(0, x + mask.shape[1])]
+    mask = mask[top:top + area.shape[0], left:left + area.shape[1]]
+    if mask.size:
+        area[:] = area + (np.array(colour, dtype=np.float32) - area) * mask
+
+
+def _shorten(text: str, size: int, max_width: int, bold: bool = False) -> str:
+    """Cut text that is too wide and end it with '...'."""
+    if _text_width(text, size, bold) <= max_width:
+        return text
+    while text and _text_width(text + "...", size, bold) > max_width:
+        text = text[:-1]
+    return text.rstrip() + "..."
+
+
+def _wrap(text: str, size: int, max_width: int, max_lines: int, bold: bool = False) -> list[str]:
+    """Split text into lines that fit; the last line is shortened if there is too much text."""
+    lines: list[str] = []
+    for word in text.split():
+        if lines and _text_width(f"{lines[-1]} {word}", size, bold) <= max_width:
+            lines[-1] += f" {word}"
+        else:
+            lines.append(word)
+    if len(lines) > max_lines:
+        lines[max_lines - 1:] = [" ".join(lines[max_lines - 1:])]
+    return [_shorten(line, size, max_width, bold) for line in lines]
+
+
+# ---------- Camera picture ----------
+
+def _scale_box(box, scale: float) -> tuple[int, int, int, int]:
+    x1, y1, x2, y2 = (int(round(v * scale)) for v in box)
+    return x1, y1, x2, y2
+
+
+def _overlaps(a, b) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def _place_label(box, size: tuple[int, int], picture: tuple[int, int], taken) -> tuple[int, int, int, int]:
+    """Find a free place for a label: above the box, inside its top, below it, then further down."""
+    (x1, y1, _, y2), (w, h), (picture_w, picture_h) = box, size, picture
+    x = max(0, min(x1, picture_w - w))
+    last_y = max(0, picture_h - h)
+    candidates = [y1 - h, y1, y2, *range(max(0, y1), last_y, h)]
+    places = [(x, y, x + w, y + h) for y in (max(0, min(y, last_y)) for y in candidates)]
+    return next((p for p in places if not any(_overlaps(p, t) for t in taken)), places[0])
+
+
+def _draw_zones(picture: np.ndarray, s: float) -> None:
+    """Draw faint zone borders, with the zone names at the bottom."""
+    h, w = picture.shape[:2]
+    borders = [int(w * config.ZONE_LEFT_END), int(w * config.ZONE_RIGHT_START)]
+    for x in borders:
+        line = picture[:, x:x + max(1, round(2 * s))]
+        line[:] = cv2.addWeighted(line, 0.6, np.full_like(line, 255), 0.4, 0)
+    size, middle = round(24 * s), h - round(26 * s)
+    for name, start, end in zip(("LEFT", "CENTRE", "RIGHT"), [0, *borders], [*borders, w]):
+        x = (start + end - _text_width(name, size, True)) // 2
+        _put(picture, name, x + 2, middle + 2, size, (0, 0, 0), True)  # shadow, for bright pictures
+        _put(picture, name, x, middle, size, TEXT, True)
+
+
+def _draw_detections(picture: np.ndarray, detections: Iterable, box_scale: float, s: float) -> None:
+    """Draw every box, then the labels on top, most important class first."""
+    h, w = picture.shape[:2]
+    size, pad = round(30 * s), round(10 * s)
+    ordered = sorted(detections, key=lambda d: PRIORITY_RANK[get_priority(d.class_name)], reverse=True)
+    boxes = [_scale_box(d.box_xyxy, box_scale) for d in ordered]
+    colours = [PRIORITY_COLOURS[get_priority(d.class_name)] for d in ordered]
+    for box, colour in reversed(list(zip(boxes, colours))):
+        cv2.rectangle(picture, box[:2], box[2:], colour, max(2, round(4 * s)))
+
+    taken: list[tuple[int, int, int, int]] = []
+    for d, box, colour in zip(ordered, boxes, colours):
+        text = f"{d.class_name.capitalize()} {d.confidence:.2f} {d.zone}"
+        label_size = (_text_width(text, size, True) + 2 * pad, round(42 * s))
+        x1, y1, x2, y2 = place = _place_label(box, label_size, (w, h), taken)
+        taken.append(place)
+        cv2.rectangle(picture, (x1, y1), (x2 - 1, y2 - 1), colour, -1)
+        _put(picture, text, x1 + pad, (y1 + y2) // 2, size, BACKGROUND, True)
+
+
+def _draw_camera_lost(picture: np.ndarray, s: float) -> None:
+    """Dim the frozen picture and say clearly that it is not live."""
+    h, w = picture.shape[:2]
+    cv2.convertScaleAbs(picture, picture, 0.3)
+    title, note = "CAMERA LOST", "This picture is frozen. Trying to reconnect."
+    title_size, note_size = round(72 * s), round(32 * s)
+    half_w = min(w, max(_text_width(title, title_size, True), _text_width(note, note_size)) + round(100 * s)) // 2
+    half_h, cx, cy = round(100 * s), w // 2, h // 2
+    cv2.rectangle(picture, (cx - half_w, cy - half_h), (cx + half_w, cy + half_h), ERROR, -1)
+    _put(picture, title, cx - _text_width(title, title_size, True) // 2, cy - round(28 * s), title_size, TEXT, True)
+    _put(picture, note, cx - _text_width(note, note_size) // 2, cy + round(50 * s), note_size, TEXT)
+
+
+# ---------- Panel and message bar ----------
+
+def _route_hint(checkpoint: dict | None) -> tuple[str, tuple[int, int, int]]:
+    """Explain the checkpoint status in plain words, with a colour."""
+    status = checkpoint.get("status", "") if checkpoint else ""
+    expected = checkpoint.get("expected") if checkpoint else None
+    looking = f"Looking for marker {expected}" if expected is not None else "Looking for the junction markers"
+    hints = {
+        "expected_visible": ("Marker visible: press C", ACCENT),
+        "choice_visible": ("Junction visible: press L or R", ACCENT),
+        "branch_selected": ("Branch selected", ACCENT),
+        "complete": ("Route complete", ACCENT),
+        "not_visible": (looking, MUTED_TEXT),
+        "already_confirmed": (f"Already confirmed. {looking}", MUTED_TEXT),
+        "partial_junction": ("Only one junction marker visible", WARNING),
+        "ambiguous": ("Several markers visible: show only one", WARNING),
+        "unknown": ("This marker is not on the route", WARNING),
+        "out_of_order": (f"Not the next marker. {looking}", WARNING),
+    }
+    return hints.get(status, ("Waiting for the camera", MUTED_TEXT))
+
+
+def _marker_ids(checkpoint: dict | None) -> str:
+    """Return the expected and seen marker IDs, for checking the route."""
+    if not checkpoint:
+        return ""
+    seen = ", ".join(map(str, checkpoint.get("seen") or [])) or "none"
+    expected = checkpoint.get("expected")
+    return f"Seen: {seen}" if expected is None else f"Expected: {expected}   Seen: {seen}"
+
+
+def _visible_steps(progress: Sequence[tuple[str, str]]) -> Sequence[tuple[str, str]]:
+    """Return at most MAX_ROUTE_ROWS steps, keeping the current one in view."""
+    done = sum(state == "done" for _, state in progress)
+    start = max(0, min(done - MAX_ROUTE_ROWS // 2, len(progress) - MAX_ROUTE_ROWS))
+    return progress[start:start + MAX_ROUTE_ROWS]
+
+
+def _draw_step_icon(panel: np.ndarray, x: int, y: int, state: str, s: float) -> None:
+    """Draw a tick (done), a filled dot (current) or an empty circle (to do)."""
+    line = max(1, round(3 * s))
+    if state == "done":
+        tick = np.array([(x - 9 * s, y), (x - 2 * s, y + 7 * s), (x + 10 * s, y - 8 * s)], dtype=np.int32)
+        cv2.polylines(panel, [tick], False, ACCENT, line, cv2.LINE_AA)
+    elif state == "current":
+        cv2.circle(panel, (x, y), round(9 * s), ACCENT, -1, cv2.LINE_AA)
+    else:
+        cv2.circle(panel, (x, y), round(8 * s), DISABLED, line, cv2.LINE_AA)
+
+
 @lru_cache(maxsize=4)
-def _key_panel(height: int, keys: tuple[str, ...]) -> np.ndarray:
-    """Draw the key guide on a black panel. Cached, because it is the same for every frame."""
-    scale = min(1.6, max(0.45, 1.3 * height / 1080))
-    thickness = max(1, round(2 * scale))
-    margin, line_height = int(24 * scale), int(62 * scale)
-    lines = ("KEYS",) + keys
-    width = max(cv2.getTextSize(text, _FONT, scale, thickness)[0][0] for text in lines) + 2 * margin
-    panel = np.zeros((height, width, 3), dtype=np.uint8)
-    for row, text in enumerate(lines, start=1):
-        colour = (0, 220, 255) if row == 1 else (255, 255, 255)
-        cv2.putText(panel, text, (margin, row * line_height), _FONT, scale, colour, thickness)
+def _panel(height: int, s: float, camera_status: str, muted: bool, route_mode: str,
+           progress: tuple[tuple[str, str], ...], hint: tuple, marker_ids: str, status: str) -> np.ndarray:
+    """Draw the left panel. Cached, because it rarely changes from one frame to the next."""
+    def px(value: float) -> int:
+        return round(value * s)
+
+    width, left = px(460), px(32)
+    inner = width - 2 * left
+    panel = _surface(height, width)
+    panel[:, -max(1, px(2)):] = BORDER
+
+    _put(panel, "GuideSync", left, px(48), px(44), TEXT, True)
+    camera_ok = camera_status == "ok"
+    for y, text, colour in (
+        (px(108), "Camera OK" if camera_ok else f"Camera {camera_status}", ACCENT if camera_ok else ERROR),
+        (px(150), "Voice muted" if muted else "Voice on", WARNING if muted else ACCENT),
+    ):
+        cv2.circle(panel, (left + px(9), y), px(9), colour, -1, cv2.LINE_AA)
+        _put(panel, text, left + px(34), y, px(30), TEXT, colour is not ACCENT)
+
+    y = px(214)
+    if progress:
+        done = sum(state == "done" for _, state in progress)
+        _put(panel, f"ROUTE   {done} of {len(progress)} done", left, y, px(24), MUTED_TEXT, True)
+        for name, state in _visible_steps(progress):
+            y += px(42)
+            _draw_step_icon(panel, left + px(10), y, state, s)
+            colour = TEXT if state == "current" else MUTED_TEXT
+            name = _shorten(name, px(30), inner - px(34), state == "current")
+            _put(panel, name, left + px(34), y, px(30), colour, state == "current")
+        y += px(10)
+        for line in _wrap(hint[0], px(27), inner, 2, True):
+            y += px(36)
+            _put(panel, line, left, y, px(27), hint[1], True)
+        y += px(36)
+        _put(panel, _shorten(marker_ids, px(24), inner), left, y, px(24), MUTED_TEXT)
+        y += px(60)
+
+    _put(panel, "KEYS", left, y, px(24), MUTED_TEXT, True)
+    for key in keys_for_route(route_mode):
+        y += px(46)
+        works = not key.needs_status or key.needs_status == status
+        x = left
+        for letter in key.letters.upper():
+            highlighted = works and bool(key.needs_status)
+            cap = ((x, y - px(18)), (x + px(36), y + px(18)))
+            cv2.rectangle(panel, *cap, ACCENT if highlighted else BORDER, -1 if works else max(1, px(2)))
+            colour = BACKGROUND if highlighted else TEXT if works else DISABLED
+            _put(panel, letter, x + (px(36) - _text_width(letter, px(26), True)) // 2, y, px(26), colour, True)
+            x += px(44)
+        _put(panel, key.label, x + px(8), y, px(28), TEXT if works else DISABLED)
+
     return panel
 
 
-def add_key_guide(view, keys):
-    """Return the dashboard with the operator keys listed in a panel left of the picture."""
-    return np.hstack([_key_panel(view.shape[0], tuple(keys)), view])
-
-
-def _fit_scale(text: str, scale: float, thickness: int, max_width: int) -> float:
-    """Return ``scale``, made smaller in steps until the text fits in ``max_width`` pixels."""
-    while scale > 0.3 and cv2.getTextSize(text, _FONT, scale, thickness)[0][0] > max_width:
-        scale -= 0.05
-    return scale
-
-
-def _scale_box(box, scale: float) -> tuple[int, int, int, int]:
-    x1, y1, x2, y2 = box
-    return int(round(x1 * scale)), int(round(y1 * scale)), int(round(x2 * scale)), int(round(y2 * scale))
-
-
-def _wrap_banner(text: str, max_width: int, font_scale: float, thickness: int) -> list[str]:
-    """Wrap banner text to fit within ``max_width`` pixels."""
-    if not text:
-        return []
-    if cv2.getTextSize(text, _FONT, font_scale, thickness)[0][0] <= max_width:
-        return [text]
-
-    words = text.split()
-    lines: list[str] = []
-    current = ""
-    for word in words:
-        candidate = f"{current} {word}".strip()
-        if cv2.getTextSize(candidate, _FONT, font_scale, thickness)[0][0] <= max_width:
-            current = candidate
-        else:
-            if current:
-                lines.append(current)
-            current = word
-    if current:
-        lines.append(current)
-    # Fallback for an unbroken long token
-    if len(lines) == 1 and cv2.getTextSize(lines[0], _FONT, font_scale, thickness)[0][0] > max_width:
-        return textwrap.wrap(lines[0], width=max(20, len(lines[0]) // 2))
-    return lines
-
-
-def _format_checkpoint_status(checkpoint: dict) -> str:
-    """Format checkpoint status with expected and seen marker IDs."""
-    status = checkpoint.get("status", "")
-    expected = checkpoint.get("expected")
-    seen = checkpoint.get("seen")
-    parts = [f"route {status}"]
-    if expected is not None:
-        parts.append(f"expected {expected}")
-    if seen is not None:
-        parts.append(f"seen {seen}")
-    return " | ".join(parts)
+@lru_cache(maxsize=4)
+def _message_bar(height: int, width: int, title: str, message: str, s: float) -> np.ndarray:
+    """Draw the bar below the picture, with the message on at most two lines. Cached like the panel."""
+    bar = _surface(height, width)
+    bar[:max(1, round(2 * s))] = BORDER
+    left, size = round(28 * s), round(40 * s)
+    _put(bar, title, left, round(26 * s), round(22 * s), MUTED_TEXT, True)
+    for row, line in enumerate(_wrap(message, size, width - 2 * left, 2)):
+        _put(bar, line, left, round((68 + 48 * row) * s), size, TEXT)
+    return bar
 
 
 def draw(
-    frame,
-    detections,
-    fps=0.0,
-    latency_ms=0.0,
-    muted=False,
-    checkpoint=None,
-    camera_status="ok",
-    detector_width=config.INPUT_WIDTH,
-    last_message="",
-):
-    """Draw scaled Detection boxes, zone guides, status bar, and wrapped route/message banner."""
-    out = frame.copy()
-    h, w = out.shape[:2]
-    scale = w / float(detector_width) if detector_width else 1.0
-    large = w >= 1000  # camera frames; smaller video keeps smaller text
-    label_scale, label_thickness = (1.1, 3) if large else (0.6, 2)
-    status_bar_h = 56 if large else 34
+    frame: np.ndarray,
+    detections: Iterable,
+    *,
+    fps: float = 0.0,
+    latency_ms: float = 0.0,
+    muted: bool = False,
+    checkpoint: dict | None = None,
+    camera_status: str = "ok",
+    last_message: str = "",
+    route_mode: str = "none",
+    progress: Iterable[tuple[str, str]] = (),
+    detector_width: int = config.INPUT_WIDTH,
+) -> np.ndarray:
+    """Return the complete dashboard for one camera frame, without changing the frame."""
+    h, w = frame.shape[:2]
+    if h < MIN_PICTURE_HEIGHT:
+        w, h = round(w * MIN_PICTURE_HEIGHT / h), MIN_PICTURE_HEIGHT
+        frame = cv2.resize(frame, (w, h), interpolation=cv2.INTER_LINEAR)
+    s = min(1.4, h / 1080)  # sizes in this file are for a 1080-pixel-high picture
+    height = h + round(144 * s)
 
-    for x in (int(w * config.ZONE_LEFT_END), int(w * config.ZONE_RIGHT_START)):
-        cv2.line(out, (x, 0), (x, h), (255, 255, 0), 3 if large else 1)
+    panel = _panel(
+        height, s, camera_status, muted, route_mode,
+        tuple(progress), _route_hint(checkpoint), _marker_ids(checkpoint),
+        checkpoint.get("status", "") if checkpoint else "",
+    )
+    left = panel.shape[1]
+    view = np.empty((height, left + w, 3), dtype=np.uint8)
+    view[:, :left] = panel
+    _put(view, f"{fps:.0f} FPS     {latency_ms:.0f} ms", round(32 * s), height - round(34 * s), round(24 * s), MUTED_TEXT)
+    picture = view[:h, left:]
+    picture[:] = frame
 
-    for d in detections:
-        if isinstance(d, dict):
-            label = d["label"]
-            conf = d["confidence"]
-            box = tuple(int(v) for v in d["bbox"])
-            zone = d.get("zone", "")
-        else:
-            label = d.class_name
-            conf = d.confidence
-            box = _scale_box(d.box_xyxy, scale)
-            zone = d.zone
+    if camera_status == "ok":
+        _draw_zones(picture, s)
+        _draw_detections(picture, detections, w / detector_width, s)
+    else:
+        _draw_camera_lost(picture, s)
 
-        x1, y1, x2, y2 = box
-        colour = PRIORITY_COLOURS.get(get_priority(label), (255, 255, 255))
-        cv2.rectangle(out, (x1, y1), (x2, y2), colour, 4 if large else 2)
-        caption = f"{label} {conf:.2f}" + (f" {zone}" if zone else "")
-        (text_w, text_h), _ = cv2.getTextSize(caption, _FONT, label_scale, label_thickness)
-        label_x = max(0, min(x1, w - text_w - 5))  # keep the whole label in the picture
-        label_y = max(y1 - 10, status_bar_h + text_h + 6)
-        cv2.putText(out, caption, (label_x, label_y), _FONT, label_scale, colour, label_thickness)
-
-    status = f"FPS {fps:.1f} | latency {latency_ms:.0f} ms | cam {camera_status} | voice {'OFF' if muted else 'ON'}"
-    if checkpoint:
-        status += f" | {_format_checkpoint_status(checkpoint)}"
-    status_scale = _fit_scale(status, 1.15 if large else 0.5, 2, w - 20)
-    cv2.rectangle(out, (0, 0), (w, status_bar_h), (0, 0, 0), -1)
-    cv2.putText(out, status, (10, int(status_bar_h * 0.7)), _FONT, status_scale, (255, 255, 255), 2)
-
-    banner = None
-    banner_colour = (255, 255, 255)
-    if checkpoint and checkpoint.get("text"):
-        banner = checkpoint["text"]
-        banner_colour = (0, 220, 255)
-    elif last_message:
-        banner = last_message
-
-    if banner:
-        banner_scale = 1.3 if large else 0.55
-        thickness = 3 if large else 1
-        lines = _wrap_banner(banner, max(w - 20, 100), banner_scale, thickness)
-        line_h = int(28 * banner_scale / 0.75) + 8
-        bar_h = max(40, len(lines) * line_h + 12)
-        cv2.rectangle(out, (0, h - bar_h), (w, h), (0, 0, 0), -1)
-        for idx, line in enumerate(lines):
-            y = h - bar_h + (42 if large else 24) + idx * line_h
-            cv2.putText(out, line, (10, min(y, h - (14 if large else 8))), _FONT, banner_scale, banner_colour, thickness)
-
-    return out
+    cue = checkpoint.get("text") if checkpoint else None
+    title, message = ("ROUTE CUE", cue) if cue else ("LAST SPOKEN", last_message or "Nothing yet")
+    view[h:, left:] = _message_bar(height - h, w, title, message, s)
+    return view

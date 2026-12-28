@@ -22,6 +22,14 @@ class LoungeRoute:
         "turn": (50, "destination"),
         "destination": (60, "complete"),
     }
+    names: dict[str, str] = {
+        "entrance": "Entrance",
+        "choice": "First junction",
+        "dead_end": "Dead end",
+        "return": "Back at first junction",
+        "turn": "Second junction",
+        "destination": "Destination",
+    }
 
     def __init__(self, path: str | Path | None = None) -> None:
         """Load lounge cue messages and reset to the entrance state."""
@@ -82,6 +90,20 @@ class LoungeRoute:
         self.state = self.stops[self.state][1]
         self.pending = None
         return True
+
+    def progress(self) -> list[tuple[str, str]]:
+        """Return (name, "done" / "current" / "todo") for every stop, for the dashboard.
+
+        The dead end and the way back are listed only while the wearer is on that branch.
+        """
+        states = ["entrance", "choice", "turn", "destination"]
+        if self.state in ("dead_end", "return"):
+            states[2:2] = ["dead_end", "return"]
+        current = states.index(self.state) if self.state in states else len(states)
+        return [
+            (self.names[state], "done" if i < current else "current" if i == current else "todo")
+            for i, state in enumerate(states)
+        ]
 
     def choose(self, side: str) -> dict[str, Any] | None:
         """Return a single cue event for the selected branch, or None if invalid."""

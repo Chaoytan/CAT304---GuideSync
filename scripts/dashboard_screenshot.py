@@ -23,22 +23,20 @@ import main as app  # the real app, not changed
 import cv2
 
 OUTPUT_DIR = Path(__file__).resolve().parents[1] / "reports"
-TALL_WINDOW_SIZE = (700, 800)
 ROTATIONS = {"left": cv2.ROTATE_90_COUNTERCLOCKWISE, "right": cv2.ROTATE_90_CLOCKWISE}
 
-_show = cv2.imshow
+_draw = app.dashboard.draw
 _wait = cv2.waitKey
 _latest = {"view": None}
 
 
-def show_and_remember(name: str, view) -> None:
-    """Show the dashboard and remember the full-size picture."""
+def draw_and_remember(*args, **kwargs):
+    """Draw the dashboard and remember the full-size picture."""
+    view = _draw(*args, **kwargs)
     if _latest["view"] is None:
         print("Press p in the window to save a picture.")
-        if view.shape[0] > view.shape[1]:
-            cv2.resizeWindow(name, *TALL_WINDOW_SIZE)
     _latest["view"] = view
-    _show(name, view)
+    return view
 
 
 def wait_and_save(delay: int = 1) -> int:
@@ -83,6 +81,6 @@ if __name__ == "__main__":
     rotate = take_rotate_option()
     if rotate:
         app.Camera = rotated_camera(rotate)
-    cv2.imshow = show_and_remember
+    app.dashboard.draw = draw_and_remember
     cv2.waitKey = wait_and_save
     app.main()

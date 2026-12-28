@@ -32,6 +32,7 @@ Keys in the `main.py` debug preview window, also listed on the left of the windo
 - `m`: mute/unmute (pause/resume routine speech)
 - `v`: repeat last spoken message
 - `s`: speak summary of recent objects
+- `f`: full screen on/off (starts in full screen)
 - With `--route`: `c` confirm checkpoint, `l`/`r` choose branch (`lounge`), `x` reset route
 
 Each `main.py` run writes a CSV (`time`, `fps`, `latency_ms`, `n_detections`, `message`, `checkpoint_status`) to `logs/`.

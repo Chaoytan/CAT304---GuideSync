@@ -114,6 +114,13 @@ class Route:
         self.pending = None
         return True
 
+    def progress(self) -> list[tuple[str, str]]:
+        """Return (name, "done" / "current" / "todo") for every checkpoint, for the dashboard."""
+        return [
+            (step["name"], "done" if i < self.index else "current" if i == self.index else "todo")
+            for i, step in enumerate(self.steps)
+        ]
+
 
 class MarkerReader:
     """OpenCV ArUco marker detector wrapper."""

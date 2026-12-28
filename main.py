@@ -4,14 +4,14 @@ Only YOLO11n is machine learning; persistence filtering, priority rules,
 ArUco checkpoint matching (classical CV), and speech selection are rule-based.
 
 Examples:
-    $env:CAM_INDEX = "1"
+    $env:CAM_INDEX = "0"                            # only if the camera is not index 1
     python main.py                                  # live camera (YOLO11n)
     python main.py --source "http://...:8080/video" # IP camera or video file
     python main.py --fake --no-voice                # FakeDetector demo scenario
     python main.py --route basic                    # include ArUco checkpoint guidance
 
 Keys in the preview window (debug view for the team; wearer hears speech only):
-    q = quit, m = mute/unmute voice, v = repeat last, s = scene summary
+    q = quit, m = mute/unmute voice, v = repeat last, s = scene summary, f = full screen on/off
     (with --route): c = confirm checkpoint, l/r = branch choice, x = reset route
 """
 from __future__ import annotations
@@ -49,8 +49,18 @@ class _SourceCapture:
         self.status = "stopped"
         self.ended = False
 
+    def _open(self) -> cv2.VideoCapture:
+        """Open the source; ask a camera for the best picture, because OpenCV defaults to 640x480."""
+        cap = cv2.VideoCapture(self._source)
+        if isinstance(self._source, int) and cap.isOpened():
+            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+            # The camera uses its nearest size, e.g. 1280x720 for many built-in webcams.
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, config.CAMERA_WIDTH)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, config.CAMERA_HEIGHT)
+        return cap
+
     def start(self) -> None:
-        self._cap = cv2.VideoCapture(self._source)
+        self._cap = self._open()
         if not self._cap.isOpened():
             raise RuntimeError(f"Could not open video source: {self._source!r}")
         self.status = "ok"
@@ -58,7 +68,7 @@ class _SourceCapture:
     def get_latest(self) -> Optional[Frame]:
         if self._cap is None:
             if not self._is_file and not self.ended:
-                self._cap = cv2.VideoCapture(self._source)
+                self._cap = self._open()
                 if not self._cap.isOpened():
                     self._cap.release()
                     self._cap = None
@@ -140,6 +150,8 @@ def _handle_key(key: int, voice: VoiceGuidance, route, checkpoint: dict | None, 
         voice.repeat()
     elif key == ord("s"):
         voice.summary()
+    elif key == ord("f"):
+        dashboard.toggle_full_screen(WINDOW_NAME)
     elif route is not None:
         if key == ord("x"):
             route.reset()
@@ -158,7 +170,7 @@ def _build_voice(no_voice: bool) -> VoiceGuidance:
     return VoiceGuidance(backend_factory=PrintBackend if no_voice else None).start()
 
 
-def _show(frame: Frame, accepted, fps: float, latency_ms: float, voice: VoiceGuidance, checkpoint, status: str, route_mode: str) -> int:
+def _show(frame: Frame, accepted, fps: float, latency_ms: float, voice: VoiceGuidance, checkpoint, status: str, route, route_mode: str) -> int:
     """Draw the team debug window and return the pressed key code."""
     spoken_log = voice.manager.spoken_log()
     view = dashboard.draw(
@@ -170,8 +182,10 @@ def _show(frame: Frame, accepted, fps: float, latency_ms: float, voice: VoiceGui
         checkpoint=checkpoint,
         camera_status=status,
         last_message=spoken_log[-1]["text"] if spoken_log else "",
+        route_mode=route_mode,
+        progress=route.progress() if route is not None else (),
     )
-    cv2.imshow(WINDOW_NAME, dashboard.add_key_guide(view, dashboard.keys_for_route(route_mode)))
+    dashboard.show(WINDOW_NAME, view)
     return cv2.waitKey(1) & 0xFF
 
 
@@ -278,7 +292,7 @@ def main() -> None:
             _warm_up(cam, detector)
             voice.speak({"type": "system", "event": "started"})
 
-            fps, last_id, prev_status = 0.0, -1, "ok"
+            fps, latency_ms, last_id, prev_status = 0.0, 0.0, -1, "ok"
             last_frame = None
             last_accepted = []
             last_checkpoint = None
@@ -300,7 +314,7 @@ def main() -> None:
 
                 if status != "ok" or frame is None or frame.frame_id == last_id:
                     if not args.no_ui and last_frame is not None:
-                        key = _show(last_frame, last_accepted, fps, 0.0, voice, last_checkpoint, status, args.route)
+                        key = _show(last_frame, last_accepted, fps, latency_ms, voice, last_checkpoint, status, route, args.route)
                         keep_running, last_checkpoint = _handle_key(key, voice, route, last_checkpoint, args.route)
                         if not keep_running:
                             break
@@ -324,6 +338,7 @@ def main() -> None:
 
                 dt = time.perf_counter() - t0
                 fps = 0.9 * fps + 0.1 * (1 / dt) if fps else 1 / dt
+                latency_ms = dt * 1000
                 spoken_text = (
                     checkpoint["text"]
                     if checkpoint and checkpoint.get("text")
@@ -332,14 +347,14 @@ def main() -> None:
                 log.writerow([
                     f"{time.time():.3f}",
                     f"{fps:.1f}",
-                    f"{dt * 1000:.0f}",
+                    f"{latency_ms:.0f}",
                     len(accepted),
                     spoken_text,
                     checkpoint["status"] if checkpoint else "",
                 ])
 
                 if not args.no_ui:
-                    key = _show(frame, accepted, fps, dt * 1000, voice, checkpoint, status, args.route)
+                    key = _show(frame, accepted, fps, latency_ms, voice, checkpoint, status, route, args.route)
                     keep_running, last_checkpoint = _handle_key(key, voice, route, checkpoint, args.route)
                     if not keep_running:
                         break

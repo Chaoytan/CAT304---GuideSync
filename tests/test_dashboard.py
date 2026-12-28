@@ -1,101 +1,194 @@
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
-import cv2
 import numpy as np
 
+from src import dashboard
+from src.dashboard import _overlaps, _place_label, _route_hint, _text_width, _visible_steps, _wrap, draw, keys_for_route
 from src.detection_types import Detection
-from src.dashboard import _fit_scale, _format_checkpoint_status, _wrap_banner, add_key_guide, draw, keys_for_route
+from src.navigation.direction_checkpoint import Route
+from src.navigation.lounge import LoungeRoute
+
+CUE = {
+    "status": "expected_visible",
+    "expected": 10,
+    "seen": [10],
+    "text": "Entrance marker identified. This is the start of the demonstration route.",
+}
 
 
-class TestDashboard(unittest.TestCase):
-    def test_draw_scales_detection_boxes_and_returns_copy(self):
-        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+def black(height: int = 1080, width: int = 1920) -> np.ndarray:
+    return np.zeros((height, width, 3), dtype=np.uint8)
+
+
+def has_colour(image: np.ndarray, colour) -> bool:
+    return bool((image == np.array(colour, dtype=np.uint8)).all(axis=2).any())
+
+
+class TestPicture(unittest.TestCase):
+    def test_boxes_are_scaled_and_the_frame_is_not_changed(self):
+        frame = black()
         # 640x360 box (100, 50, 200, 150) scales 3x to (300, 150, 600, 450) on 1920x1080
-        detections = [Detection(1, 1.0, "person", 0.91, (100.0, 50.0, 200.0, 150.0), "left")]
-
-        out = draw(
-            frame,
-            detections,
-            fps=30.0,
-            latency_ms=12.0,
-            muted=False,
-            camera_status="ok",
-            last_message="Person, left of view.",
-        )
-        self.assertEqual(out.shape, frame.shape)
-        self.assertIsNot(out, frame)
+        out = draw(frame, [Detection(1, 1.0, "person", 0.91, (100.0, 50.0, 200.0, 150.0), "left")])
         self.assertEqual(int(frame.sum()), 0)
-        # Verify scaled box top-left edge is drawn in red (high priority for person)
-        self.assertEqual(tuple(out[300, 300]), (0, 0, 255))
+        picture = out[:1080, out.shape[1] - 1920:]
+        for x, y in ((300, 300), (600, 300), (450, 450)):  # left, right and bottom edges
+            self.assertEqual(tuple(picture[y, x]), dashboard.PRIORITY_COLOURS["high"])
+        self.assertEqual(tuple(picture[300, 450]), (0, 0, 0))
 
-    def test_checkpoint_status_and_wrapped_banner(self):
-        checkpoint = {
-            "status": "expected_visible",
-            "expected": 10,
-            "seen": [10],
-            "text": "Entrance marker identified. This is the start of the demonstration route.",
-        }
-        status_text = _format_checkpoint_status(checkpoint)
-        self.assertEqual(status_text, "route expected_visible | expected 10 | seen [10]")
+    def test_picture_is_not_covered_by_the_panel_or_message(self):
+        for height, width in ((1080, 1920), (1920, 1080)):
+            with self.subTest(size=(width, height)):
+                out = draw(np.full((height, width, 3), 90, dtype=np.uint8), [], checkpoint=CUE)
+                picture = out[:height, out.shape[1] - width:]
+                self.assertTrue((picture[:height - 100, :width // 3] == 90).all())
 
-        lines = _wrap_banner(checkpoint["text"], max_width=300, font_scale=0.55, thickness=1)
-        self.assertGreaterEqual(len(lines), 2)
+    def test_small_video_is_enlarged(self):
+        out = draw(black(480, 640), [])
+        self.assertGreater(out.shape[0], dashboard.MIN_PICTURE_HEIGHT)
 
-        frame = np.zeros((480, 640, 3), dtype=np.uint8)
-        out = draw(frame, [], checkpoint=checkpoint, fps=25.0, latency_ms=10.0)
-        self.assertGreater(int(out[:34].sum()), 0)
-        self.assertGreater(int(out[-60:].sum()), 0)
+    def test_red_is_used_only_when_the_camera_is_lost(self):
+        frame = np.full((1080, 1920, 3), 200, dtype=np.uint8)
+        person = [Detection(1, 1.0, "person", 0.9, (100, 50, 200, 150), "left")]
+        ok, lost = draw(frame, person, muted=True), draw(frame, person, camera_status="lost")
+        self.assertFalse(has_colour(ok, dashboard.ERROR))
+        self.assertTrue(has_colour(lost, dashboard.ERROR))
+        self.assertLess(int(lost[10, -10, 0]), 100)  # the frozen picture is dimmed
+        self.assertFalse(has_colour(lost, dashboard.PRIORITY_COLOURS["high"]))  # no old boxes
 
-    def test_key_guide_is_left_of_the_picture_and_leaves_it_unchanged(self):
-        for shape in ((1080, 1920, 3), (1920, 1080, 3), (480, 640, 3)):
-            with self.subTest(shape=shape):
-                view = np.full(shape, 90, dtype=np.uint8)
-                out = add_key_guide(view, keys_for_route("lounge"))
-                panel_width = out.shape[1] - shape[1]
-                self.assertEqual(out.shape[0], shape[0])
-                self.assertTrue(np.array_equal(out[:, panel_width:], view))
-                panel = out[:, :panel_width]
-                self.assertGreater(int(panel.sum()), 0)
-                self.assertEqual(int(panel[:, -5:].sum()), 0)  # no text cut off at the right edge
-                self.assertEqual(int(panel[-20:].sum()), 0)  # all keys fit in the height
+    def test_labels_stay_in_the_picture_and_do_not_overlap(self):
+        taken = []
+        for box in ((1800, 300, 1919, 900), (1800, 300, 1900, 800), (1790, 305, 1910, 600), (0, 0, 50, 1079), (5, 0, 60, 90)):
+            place = _place_label(box, (400, 42), (1920, 1080), taken)
+            self.assertTrue(0 <= place[0] and place[2] <= 1920 and 0 <= place[1] and place[3] <= 1080, place)
+            self.assertFalse(any(_overlaps(place, other) for other in taken), place)
+            taken.append(place)
 
-    def test_fit_scale_makes_long_text_fit(self):
-        text = "FPS 18.2 | latency 120 ms | cam ok | voice OFF | route expected_visible exp:[20, 30] seen:[20, 30, 40]"
-        self.assertEqual(_fit_scale("short", 1.15, 2, 1900), 1.15)
-        for max_width in range(600, 1901, 50):
-            scale = _fit_scale(text, 1.15, 2, max_width)
-            width = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, 2)[0][0]
-            self.assertLessEqual(width, max_width)
 
-    def test_long_status_and_edge_label_stay_inside_the_picture(self):
-        checkpoint = {"status": "expected_visible", "expected": [20, 30], "seen": [20, 30, 40, 50]}
-        for shape in ((1080, 1920, 3), (1920, 1080, 3)):
-            with self.subTest(shape=shape):
-                box = (600.0, 100.0, 639.0, 300.0)  # touches the right edge
-                detections = [Detection(1, 1.0, "dining table", 0.91, box, "right")]
-                out = draw(np.zeros(shape, dtype=np.uint8), detections, fps=30.0, latency_ms=120.0, checkpoint=checkpoint)
-                self.assertEqual(int(out[:56, -5:].sum()), 0)  # status text ends before the edge
-                top = round(100 * shape[1] / 640)
-                self.assertEqual(int(out[top - 45:top - 5, -4:].sum()), 0)  # so does the label
+class TestWindow(unittest.TestCase):
+    def test_view_fits_the_window_without_stretching(self):
+        view = np.full((1000, 2000, 3), 200, dtype=np.uint8)
+        for width, height in ((1920, 1080), (1000, 1000), (2560, 600)):
+            with self.subTest(size=(width, height)):
+                out = dashboard.fit_to_size(view, width, height)
+                self.assertEqual(out.shape, (height, width, 3))
+                shown = (out == 200).all(axis=2)
+                self.assertEqual(int(shown.any(axis=0).sum()), 2 * int(shown.any(axis=1).sum()))
+
+    def test_webcam_source_asks_for_full_hd_but_a_stream_does_not(self):
+        import main
+
+        for source, asks in (("0", True), ("http://camera/video", False)):
+            with self.subTest(source=source), patch.object(main.cv2, "VideoCapture") as capture:
+                main._SourceCapture(source).start()
+                sizes = [c.args for c in capture.return_value.set.call_args_list]
+                self.assertEqual((main.cv2.CAP_PROP_FRAME_WIDTH, 1920) in sizes, asks)
+
+
+class TestPanel(unittest.TestCase):
+    def test_everything_fits_in_the_panel(self):
+        longest = [(f"Very long checkpoint name number {i}", "todo") for i in range(12)]
+        warning = {"status": "out_of_order", "expected": 40, "seen": [20, 30, 40, 50, 60]}
+        for height, width in ((1080, 1920), (1920, 1080), (480, 640)):
+            with self.subTest(size=(width, height)):
+                out = draw(black(height, width), [], route_mode="lounge", progress=longest, checkpoint=warning)
+                s = min(1.4, max(height, dashboard.MIN_PICTURE_HEIGHT) / 1080)
+                right_edge = out[:, round(446 * s):round(456 * s)]
+                above_numbers = out[-round(80 * s):-round(60 * s), :round(400 * s)]
+                for area in (right_edge, above_numbers):
+                    self.assertTrue((area == np.array(dashboard.SURFACE)).all())
+
+    def test_only_steps_around_the_current_one_are_listed(self):
+        steps = [(str(i), "done" if i < 8 else "current" if i == 8 else "todo") for i in range(12)]
+        shown = _visible_steps(steps)
+        self.assertEqual(len(shown), dashboard.MAX_ROUTE_ROWS)
+        self.assertIn(("8", "current"), shown)
+        self.assertEqual(_visible_steps(steps[:3]), steps[:3])
+
+    def test_wrapped_text_fits(self):
+        lines = _wrap(CUE["text"] * 5 + "x" * 200, 40, 500, 2)
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[-1].endswith("..."))
+        for line in lines:
+            self.assertLessEqual(_text_width(line, 40), 500)
+
+    def test_every_route_status_has_a_plain_explanation(self):
+        basic, lounge = Route(), LoungeRoute()
+        events = [basic.observe(ids) for ids in ([], [10], [20], [99], [10, 20])]
+        basic.confirm(None)
+        basic.observe([10])
+        basic.confirm(10)
+        events.append(basic.observe([10]))
+        basic.index = len(basic.ids)
+        events.append(basic.observe([]))
+        lounge.observe([10])
+        lounge.confirm(10)
+        events += [lounge.observe([20]), lounge.observe([20, 30]), lounge.choose("left")]
+        self.assertEqual({e["status"] for e in events}, {
+            "not_visible", "expected_visible", "out_of_order", "unknown", "ambiguous", "already_confirmed",
+            "complete", "partial_junction", "choice_visible", "branch_selected",
+        })
+        for event in events:
+            self.assertNotEqual(_route_hint(event), _route_hint(None), event["status"])
 
     def test_key_guide_lists_only_keys_that_work_for_the_route(self):
         import main
 
         def letters(route_mode):
-            return {k for text in keys_for_route(route_mode) for k in text.split(" = ")[0].split(" / ")}
+            return {letter for key in keys_for_route(route_mode) for letter in key.letters}
 
-        self.assertEqual(letters("none"), set("mvsq"))
-        self.assertEqual(letters("basic"), set("mvsqcx"))
-        self.assertEqual(letters("lounge"), set("mvsqcxlr"))
+        self.assertEqual(letters("none"), set("mvsfq"))
+        self.assertEqual(letters("basic"), set("mvsfqcx"))
+        self.assertEqual(letters("lounge"), set("mvsfqcxlr"))
         for route_mode in ("none", "basic", "lounge"):
             for letter in "abcdefghijklmnopqrstuvwxyz":
                 voice, route = MagicMock(muted=False), MagicMock()
-                keep_running, _ = main._handle_key(
-                    ord(letter), voice, None if route_mode == "none" else route, {"expected": 10}, route_mode
-                )
-                works = not keep_running or bool(voice.method_calls) or bool(route.method_calls)
+                with patch.object(main.dashboard, "toggle_full_screen") as full_screen:
+                    keep_running, _ = main._handle_key(
+                        ord(letter), voice, None if route_mode == "none" else route, {"expected": 10}, route_mode
+                    )
+                works = (not keep_running or full_screen.called
+                         or bool(voice.method_calls) or bool(route.method_calls))
                 self.assertEqual(works, letter in letters(route_mode), (route_mode, letter))
+
+
+class TestRouteProgress(unittest.TestCase):
+    def test_basic_route(self):
+        route = Route()
+        route.observe([10])
+        route.confirm(10)
+        self.assertEqual(route.progress(), [("Entrance", "done"), ("Junction A", "current"), ("Room A", "todo")])
+
+    def test_lounge_lists_the_dead_end_only_on_that_branch(self):
+        route = LoungeRoute()
+        states = {}
+        for state in ("entrance", "choice", "dead_end", "return", "turn", "destination", "complete"):
+            route.state = state
+            states[state] = route.progress()
+        self.assertEqual(len(states["choice"]), 4)
+        self.assertIn(("Dead end", "current"), states["dead_end"])
+        self.assertIn(("Back at first junction", "current"), states["return"])
+        self.assertEqual([s for _, s in states["turn"]], ["done", "done", "current", "todo"])
+        self.assertTrue(all(s == "done" for _, s in states["complete"]))
+
+
+class TestShow(unittest.TestCase):
+    def test_main_shows_the_dashboard_in_every_route_mode(self):
+        import main
+        from src.capture import Frame
+
+        voice = MagicMock(muted=False)
+        voice.manager.spoken_log.return_value = [{"text": "Person, centre of view."}]
+        for mode in ("none", "basic", "lounge"):
+            route = None if mode == "none" else Route() if mode == "basic" else LoungeRoute()
+            for status in ("ok", "lost"):
+                with self.subTest(mode=mode, status=status), \
+                        patch.object(main.cv2, "imshow") as imshow, \
+                        patch.object(main.cv2, "waitKey", return_value=ord("q")):
+                    checkpoint = route.observe([10]) if route and status == "ok" else None
+                    key = main._show(Frame(0, 0.0, black()), [], 24.0, 38.0, voice, checkpoint, status, route, mode)
+                    self.assertEqual(key, ord("q"))
+                    imshow.assert_called_once()
 
 
 if __name__ == "__main__":
