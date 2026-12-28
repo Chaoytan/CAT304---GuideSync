@@ -27,7 +27,7 @@ python -m scripts.navigation.checkpoint_demo --lounge # Module 2 branching loung
 python -m src.tts --engine console                    # Module 3 interactive TTS demo (no audio)
 python -m scripts.tts.replay                          # Module 3 baseline vs suppression replay
 ```
-Keys in the `main.py` debug preview window (wearer hears speech only):
+Keys in the `main.py` debug preview window, also listed on the left of the window (wearer hears speech only):
 - `q`: quit
 - `m`: mute/unmute (pause/resume routine speech)
 - `v`: repeat last spoken message

@@ -88,6 +88,9 @@ class _SourceCapture:
             self._cap = None
 
 
+WINDOW_NAME = "GuideSync"
+
+
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="GuideSync navigation assistant")
     p.add_argument("--source", default=None, help="camera index, IP stream URL, or video path")
@@ -155,7 +158,7 @@ def _build_voice(no_voice: bool) -> VoiceGuidance:
     return VoiceGuidance(backend_factory=PrintBackend if no_voice else None).start()
 
 
-def _show(frame: Frame, accepted, fps: float, latency_ms: float, voice: VoiceGuidance, checkpoint, status: str) -> int:
+def _show(frame: Frame, accepted, fps: float, latency_ms: float, voice: VoiceGuidance, checkpoint, status: str, route_mode: str) -> int:
     """Draw the team debug window and return the pressed key code."""
     spoken_log = voice.manager.spoken_log()
     view = dashboard.draw(
@@ -168,7 +171,7 @@ def _show(frame: Frame, accepted, fps: float, latency_ms: float, voice: VoiceGui
         camera_status=status,
         last_message=spoken_log[-1]["text"] if spoken_log else "",
     )
-    cv2.imshow("GuideSync", view)
+    cv2.imshow(WINDOW_NAME, dashboard.add_key_guide(view, dashboard.keys_for_route(route_mode)))
     return cv2.waitKey(1) & 0xFF
 
 
@@ -275,6 +278,8 @@ def main() -> None:
             last_frame = None
             last_accepted = []
             last_checkpoint = None
+            if not args.no_ui:
+                dashboard.open_window(WINDOW_NAME)
             print("Running. Press q in the window (or Ctrl+C) to stop.")
             while True:
                 frame = cam.get_latest()
@@ -291,7 +296,7 @@ def main() -> None:
 
                 if status != "ok" or frame is None or frame.frame_id == last_id:
                     if not args.no_ui and last_frame is not None:
-                        key = _show(last_frame, last_accepted, fps, 0.0, voice, last_checkpoint, status)
+                        key = _show(last_frame, last_accepted, fps, 0.0, voice, last_checkpoint, status, args.route)
                         keep_running, last_checkpoint = _handle_key(key, voice, route, last_checkpoint, args.route)
                         if not keep_running:
                             break
@@ -330,7 +335,7 @@ def main() -> None:
                 ])
 
                 if not args.no_ui:
-                    key = _show(frame, accepted, fps, dt * 1000, voice, checkpoint, status)
+                    key = _show(frame, accepted, fps, dt * 1000, voice, checkpoint, status, args.route)
                     keep_running, last_checkpoint = _handle_key(key, voice, route, checkpoint, args.route)
                     if not keep_running:
                         break
