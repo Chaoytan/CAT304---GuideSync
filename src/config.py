@@ -86,6 +86,13 @@ PERSIST_WINDOW_FRAMES = 5
 ZONE_LEFT_END = 1 / 3
 ZONE_RIGHT_START = 2 / 3
 
+# ---------- ArUco markers (navigation/direction_checkpoint.py) ----------
+# A marker is ignored when the biggest one in view looks more than this many
+# times bigger, because it is then much further away. All markers must be
+# printed at the same size. Markers 20 and 30 at the lounge junction stay a
+# pair as long as neither is more than 1.5 times as far away as the other.
+MARKER_MAX_SIZE_RATIO = 1.5
+
 # ---------- Rule-based class priority (obstacle_analyzer.py & TTS) ----------
 CLASS_PRIORITY: Dict[str, str] = {
     "person": "high",

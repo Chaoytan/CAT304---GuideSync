@@ -98,6 +98,18 @@ class TestPanel(unittest.TestCase):
                 for area in (right_edge, above_numbers):
                     self.assertTrue((area == np.array(dashboard.SURFACE)).all())
 
+    def test_cooldowns_are_shown_and_stay_inside_the_bar(self):
+        classes = [(name, 5) for name in ("person", "chair", "backpack", "bottle", "dining table")]
+        for height, width in ((1080, 1920), (1920, 1080), (480, 640)):
+            with self.subTest(size=(width, height)):
+                self.assertFalse(has_colour(draw(black(height, width), []), dashboard.WARNING))
+                out = draw(black(height, width), [], cooldowns=classes)
+                s = min(1.4, max(height, dashboard.MIN_PICTURE_HEIGHT) / 1080)
+                bar_top = out.shape[0] - round(144 * s)
+                title_row = out[bar_top + round(8 * s):bar_top + round(44 * s)]
+                self.assertTrue(has_colour(title_row, dashboard.WARNING))
+                self.assertTrue((title_row[:, -round(20 * s):] == np.array(dashboard.SURFACE)).all())
+
     def test_only_steps_around_the_current_one_are_listed(self):
         steps = [(str(i), "done" if i < 8 else "current" if i == 8 else "todo") for i in range(12)]
         shown = _visible_steps(steps)

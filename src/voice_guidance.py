@@ -6,6 +6,7 @@ interruptible pyttsx3 speech).
 """
 from __future__ import annotations
 
+import math
 import time
 from typing import Any, Callable
 
@@ -163,6 +164,14 @@ class VoiceGuidance:
         if self._manager is None:
             return 0
         return self._manager.cancel_pending([KIND_OBJECT], interrupt_current=False, reason=reason)
+
+    def object_cooldowns(self) -> list[tuple[str, int]]:
+        """Return (object, whole seconds left) for objects that are not repeated yet, for the dashboard."""
+        return sorted(
+            (key.removeprefix("obj:"), math.ceil(seconds))
+            for key, seconds in self.manager.cooldowns().items()
+            if key.startswith("obj:")
+        )
 
     def stats(self) -> dict[str, Any]:
         """Return SpeechManager statistics."""

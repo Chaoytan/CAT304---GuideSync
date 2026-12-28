@@ -36,6 +36,15 @@ class TestVoice(unittest.TestCase):
         self.assertTrue(wait_for(lambda: "Hello again" in self.backend.spoken))
         v.stop()
 
+    def test_object_cooldown_is_reported_and_other_messages_are_not(self):
+        v = self.make()
+        self.assertEqual(v.object_cooldowns(), [])
+        v.speak([Detection(1, time.monotonic(), "chair", 0.9, (10, 10, 50, 50), "left")])
+        v.speak("Hello")
+        self.assertTrue(v.manager.wait_until_idle(2))
+        self.assertEqual(v.object_cooldowns(), [("chair", 5)])
+        v.stop()
+
     def test_none_is_ignored(self):
         v = self.make()
         v.speak(None)

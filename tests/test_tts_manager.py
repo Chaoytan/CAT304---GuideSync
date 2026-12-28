@@ -17,6 +17,18 @@ def chair(x=320):
 
 
 class TestTtsManager(unittest.TestCase):
+    def test_cooldowns_count_down_to_nothing(self):
+        now = [100.0]
+        m = SpeechManager(FakeEngine(), SpeechConfig(cooldown_s=5.0), clock=lambda: now[0], autostart=False)
+        m._last_spoken_end["obj:chair"] = 100.0
+        now[0] = 102.0
+        self.assertEqual(m.cooldowns(), {"obj:chair": 3.0})
+        now[0] = 105.0
+        self.assertEqual(m.cooldowns(), {})
+        m.config.suppression = False
+        now[0] = 101.0
+        self.assertEqual(m.cooldowns(), {})
+
     def test_speaks_plain_text(self):
         eng, m = make()
         with m:

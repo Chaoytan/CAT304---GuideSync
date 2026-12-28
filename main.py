@@ -182,6 +182,7 @@ def _show(frame: Frame, accepted, fps: float, latency_ms: float, voice: VoiceGui
         checkpoint=checkpoint,
         camera_status=status,
         last_message=spoken_log[-1]["text"] if spoken_log else "",
+        cooldowns=voice.object_cooldowns(),
         route_mode=route_mode,
         progress=route.progress() if route is not None else (),
     )

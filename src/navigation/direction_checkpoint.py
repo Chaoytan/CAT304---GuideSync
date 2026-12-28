@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping
-from math import isfinite
+from math import dist, isfinite
 from pathlib import Path
 from typing import Any, Protocol
+
+from src import config
 
 DEFAULT_ROUTE_PATH = Path(__file__).resolve().parent / "routes" / "route.json"
 
@@ -122,6 +124,21 @@ class Route:
         ]
 
 
+def nearest_markers(corners: Iterable[Any], ids: Iterable[int], max_ratio: float = config.MARKER_MAX_SIZE_RATIO) -> list[int]:
+    """Drop markers that look much smaller, so further away, than the biggest one.
+
+    ``corners`` holds the four corner points of each marker. The longest side is
+    used as its size, because a marker seen at an angle gets narrower but keeps
+    most of its height.
+    """
+    sizes = [
+        (int(marker_id), max(dist(points[i], points[(i + 1) % 4]) for i in range(4)))
+        for marker_id, points in zip(ids, corners)
+    ]
+    biggest = max((size for _, size in sizes), default=0.0)
+    return [marker_id for marker_id, size in sizes if size * max_ratio >= biggest]
+
+
 class MarkerReader:
     """OpenCV ArUco marker detector wrapper."""
 
@@ -135,10 +152,12 @@ class MarkerReader:
         self.detector = aruco.ArucoDetector(dictionary, aruco.DetectorParameters())
 
     def read(self, frame: Any) -> list[int]:
-        """Return marker IDs from an unannotated BGR camera frame."""
+        """Return the IDs of the nearest markers in an unannotated BGR camera frame."""
         gray = self.cv.cvtColor(frame, self.cv.COLOR_BGR2GRAY)
-        _, ids, _ = self.detector.detectMarkers(gray)
-        return [] if ids is None else ids.flatten().tolist()
+        corners, ids, _ = self.detector.detectMarkers(gray)
+        if ids is None:
+            return []
+        return nearest_markers([marker.reshape(4, 2) for marker in corners], ids.flatten().tolist())
 
 
 def process_frame(

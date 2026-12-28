@@ -319,6 +319,15 @@ class SpeechManager:
             self._last_spoken_end.clear()
 
     # ================================================================== introspection
+    def cooldowns(self) -> Dict[str, float]:
+        """Seconds left before each recently spoken key may be spoken again."""
+        if not self.config.suppression:
+            return {}
+        with self._cond:
+            now = self.clock()
+            left = {key: self.config.cooldown_s - (now - end) for key, end in self._last_spoken_end.items()}
+        return {key: seconds for key, seconds in left.items() if seconds > 0}
+
     @property
     def pending_count(self) -> int:
         with self._cond:

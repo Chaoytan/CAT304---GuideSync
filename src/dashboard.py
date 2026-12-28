@@ -255,7 +255,7 @@ def _route_hint(checkpoint: dict | None) -> tuple[str, tuple[int, int, int]]:
         "not_visible": (looking, MUTED_TEXT),
         "already_confirmed": (f"Already confirmed. {looking}", MUTED_TEXT),
         "partial_junction": ("Only one junction marker visible", WARNING),
-        "ambiguous": ("Several markers visible: show only one", WARNING),
+        "ambiguous": ("Several markers equally close: move closer to one", WARNING),
         "unknown": ("This marker is not on the route", WARNING),
         "out_of_order": (f"Not the next marker. {looking}", WARNING),
     }
@@ -347,12 +347,24 @@ def _panel(height: int, s: float, camera_status: str, muted: bool, route_mode: s
 
 
 @lru_cache(maxsize=4)
-def _message_bar(height: int, width: int, title: str, message: str, s: float) -> np.ndarray:
+def _message_bar(height: int, width: int, title: str, message: str, cooldowns: tuple[tuple[str, int], ...],
+                 s: float) -> np.ndarray:
     """Draw the bar below the picture, with the message on at most two lines. Cached like the panel."""
     bar = _surface(height, width)
     bar[:max(1, round(2 * s))] = BORDER
     left, size = round(28 * s), round(40 * s)
-    _put(bar, title, left, round(26 * s), round(22 * s), MUTED_TEXT, True)
+    small, middle = round(22 * s), round(26 * s)
+    _put(bar, title, left, middle, small, MUTED_TEXT, True)
+    x = left + _text_width(title, small, True) + round(60 * s)
+    for i, (name, seconds) in enumerate(cooldowns):
+        text = f"{name.capitalize()} {seconds} s"
+        lead = "COOLDOWN" if i == 0 else ""
+        lead_width = _text_width(lead, small, True) + round(20 * s) if lead else 0
+        if x + lead_width + _text_width(text, small, True) > width - left:
+            break  # no room for more on a narrow picture
+        _put(bar, lead or " ", x, middle, small, MUTED_TEXT, True)
+        _put(bar, text, x + lead_width, middle, small, WARNING, True)
+        x += lead_width + _text_width(text, small, True) + round(28 * s)
     for row, line in enumerate(_wrap(message, size, width - 2 * left, 2)):
         _put(bar, line, left, round((68 + 48 * row) * s), size, TEXT)
     return bar
@@ -368,6 +380,7 @@ def draw(
     checkpoint: dict | None = None,
     camera_status: str = "ok",
     last_message: str = "",
+    cooldowns: Iterable[tuple[str, int]] = (),
     route_mode: str = "none",
     progress: Iterable[tuple[str, str]] = (),
     detector_width: int = config.INPUT_WIDTH,
@@ -400,5 +413,5 @@ def draw(
 
     cue = checkpoint.get("text") if checkpoint else None
     title, message = ("ROUTE CUE", cue) if cue else ("LAST SPOKEN", last_message or "Nothing yet")
-    view[h:, left:] = _message_bar(height - h, w, title, message, s)
+    view[h:, left:] = _message_bar(height - h, w, title, message, tuple(cooldowns), s)
     return view

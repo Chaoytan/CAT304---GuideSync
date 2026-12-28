@@ -50,6 +50,8 @@ python -m scripts.navigation.checkpoint_demo --lounge --print-markers
 python -m scripts.navigation.checkpoint_demo --lounge --camera 1
 ```
 
+If several markers are visible, `MarkerReader` keeps only the nearest: a marker is ignored when the biggest one looks more than `MARKER_MAX_SIZE_RATIO` (1.5) times bigger. Print all markers at the same size, and put 20 and 30 at about the same distance from the wearer.
+
 In the preview: `c` confirms an ordinary visible checkpoint, `l`/`r` selects left/right only while both 20 and 30 are visible, `x` resets, `q` quits. `DICT_4X4_50` cannot encode 50 or 60; the lounge generator and reader both use `DICT_4X4_100`.
 
 ```python
