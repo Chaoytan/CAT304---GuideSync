@@ -66,6 +66,25 @@ class TestVoice(unittest.TestCase):
             self.assertTrue(wait_for(lambda: v.summary_popup() is None))
         v.stop()
 
+    def test_summary_popup_closes_although_the_same_text_is_announced_again(self):
+        v = self.make()
+
+        def announce():
+            v.manager.clear_cooldowns()
+            v.speak([Detection(1, time.monotonic(), "person", 0.9, (10, 10, 50, 50), "left")])
+
+        announce()
+        self.assertTrue(v.manager.wait_until_idle(2))
+        with mock.patch.object(config, "SUMMARY_POPUP_S", 0.3), \
+                mock.patch.object(self.backend, "say", side_effect=lambda text: time.sleep(0.05)):
+            v.summary()
+            end = time.monotonic() + 1.0
+            while time.monotonic() < end and v.summary_popup() is not None:
+                announce()
+                time.sleep(0.01)
+            self.assertIsNone(v.summary_popup())
+        v.stop()
+
     def test_none_is_ignored(self):
         v = self.make()
         v.speak(None)

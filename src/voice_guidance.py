@@ -14,6 +14,7 @@ from src import config
 from src.tts import (
     AdapterOptions,
     KIND_OBJECT,
+    Message,
     ConsoleEngine,
     Pyttsx3Engine,
     SpeechConfig,
@@ -86,7 +87,7 @@ class VoiceGuidance:
         self._speech_config = speech_config
         self._manager: SpeechManager | None = None
         self._muted = False
-        self._summary_text = ""
+        self._summary: Message | None = None  # shown in the pop-up; None = closed
         self._summary_until = 0.0
 
     def _build_engine(self) -> SpeechEngine:
@@ -159,17 +160,25 @@ class VoiceGuidance:
 
     def summary(self) -> None:
         """Speak a brief summary of recently seen objects."""
-        self._summary_text = self.manager.request_summary().message.text
+        self._summary = self.manager.request_summary().message
         self._summary_until = time.monotonic() + config.SUMMARY_POPUP_S
 
     def summary_popup(self) -> tuple[str, list[tuple[str, str]]] | None:
         """Return the summary text and the recent messages while the pop-up should be open."""
+        if self._summary is None:
+            return None
         now = time.monotonic()
-        if self.manager.latest_speech == (self._summary_text, True):
+        # Compare the message itself: a normal announcement can have the same text.
+        if self.manager.is_active(self._summary):
             self._summary_until = now + config.SUMMARY_POPUP_S  # count from the end of the speech
         if now >= self._summary_until:
+            self._summary = None
             return None
-        return self._summary_text, self.manager.recent_speech()
+        return self._summary.text, self.manager.recent_speech()
+
+    def close_summary(self) -> None:
+        """Close the summary pop-up. The speech is not stopped."""
+        self._summary = None
 
     def cancel_objects(self, reason: str = "camera_lost") -> int:
         """Drop queued object announcements (e.g. on camera loss)."""

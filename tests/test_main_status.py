@@ -80,6 +80,17 @@ class CameraStatusTests(StatusCase):
         self.assertEqual(route.state, "choice")
 
 
+class SummaryKeyTests(StatusCase):
+    def test_s_opens_the_summary_and_s_again_closes_it(self) -> None:
+        main._handle_key(ord("s"), self.voice, None, None, "none")
+        self.assertIsNotNone(self.voice.summary_popup())
+        main._handle_key(ord("s"), self.voice, None, None, "none")
+        self.assertIsNone(self.voice.summary_popup())
+        self.assertTrue(self.voice.manager.wait_until_idle(2))
+        self.assertIsNone(self.voice.summary_popup())  # it does not open again by itself
+        self.assertEqual(self.backend.spoken, ["Nothing detected."])
+
+
 class MainFailureTests(StatusCase):
     def test_detector_crash_is_announced_and_still_raised(self) -> None:
         frames = iter(range(100))

@@ -380,7 +380,7 @@ def _summary_popup(max_width: int, max_height: int, text: str, recent: tuple[tup
     width = min(max_width, px(1200))
     inner = width - 2 * pad
     sentences = [f"{part.rstrip('.')}." for part in text.split(". ") if part]
-    rows = [("SUMMARY", px(24), MUTED_TEXT, True, px(44))]
+    rows = [("SUMMARY   (press S to close)", px(24), MUTED_TEXT, True, px(44))]
     rows += [(line, size, TEXT, False, px(54)) for part in sentences for line in _wrap(part, size, inner, 3)]
     if recent:
         rows.append(("SPOKEN RECENTLY", px(24), MUTED_TEXT, True, px(76)))

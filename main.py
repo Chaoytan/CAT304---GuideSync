@@ -11,7 +11,7 @@ Examples:
     python main.py --route basic                    # include ArUco checkpoint guidance
 
 Keys in the preview window (debug view for the team; wearer hears speech only):
-    q = quit, m = mute/unmute voice, v = repeat last, s = scene summary, f = full screen on/off
+    q = quit, m = mute/unmute voice, v = repeat last, s = scene summary (again to close), f = full screen on/off
     (with --route): c = confirm checkpoint, l/r = branch choice, x = reset route
 """
 from __future__ import annotations
@@ -178,7 +178,10 @@ def _handle_key(key: int, voice: VoiceGuidance, route, checkpoint: dict | None, 
     elif key == ord("v"):
         voice.repeat()
     elif key == ord("s"):
-        voice.summary()
+        if voice.summary_popup() is None:
+            voice.summary()
+        else:
+            voice.close_summary()
     elif key == ord("f"):
         dashboard.toggle_full_screen(WINDOW_NAME)
     elif route is not None:

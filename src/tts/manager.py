@@ -363,6 +363,11 @@ class SpeechManager:
             latest = self._latest_started
             return (latest.text, latest is self._current) if latest is not None else ("", False)
 
+    def is_active(self, msg: Message) -> bool:
+        """Return True while this exact message is waiting or being spoken."""
+        with self._cond:
+            return msg is self._current or any(msg is m for m in self._pending)
+
     def recent_speech(self) -> List[Tuple[str, str]]:
         """The last few spoken messages as (time of day, text), newest first, without summaries."""
         with self._cond:
