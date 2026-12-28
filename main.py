@@ -208,8 +208,12 @@ def handle_camera_status(
 
 
 def announce_failure(voice: VoiceGuidance, timeout_s: float = 5.0) -> None:
-    """Tell the wearer that detection has stopped before the program exits on an error."""
-    voice.cancel_objects("detector_error")
+    """Tell the wearer that detection has stopped before the program exits on an error.
+
+    Every waiting message is dropped first, so no old notice or route instruction
+    is spoken after "Object detection has stopped."
+    """
+    voice.manager.cancel_pending(interrupt_current=False, reason="detector_error")
     voice.speak({"type": "system", "event": "detector_error"})
     voice.manager.wait_until_idle(timeout_s)
 

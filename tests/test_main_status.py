@@ -104,6 +104,18 @@ class MainFailureTests(StatusCase):
         self.assertLessEqual(set(self.backend.spoken), {READY, STOPPED})
         cam.stop.assert_called_once()
 
+    def test_nothing_waiting_is_spoken_after_the_stopped_notice(self) -> None:
+        # Holding the manager's lock keeps the speech thread from taking the first
+        # message early, so all of them are still waiting when the failure happens.
+        with self.voice.manager._cond:
+            self.voice.speak({"type": "system", "event": "started"})
+            self.voice.speak("Turn left at the junction.")
+            self.voice.speak([chair()])
+            self.assertEqual(self.voice.manager.pending_count, 3)
+            main.announce_failure(self.voice)
+        self.assertTrue(self.voice.manager.wait_until_idle(2))
+        self.assertEqual(self.backend.spoken, [STOPPED])
+
 
 if __name__ == "__main__":
     unittest.main()
