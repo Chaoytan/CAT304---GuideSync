@@ -113,6 +113,31 @@ class TestPanel(unittest.TestCase):
                 self.assertTrue(has_colour(title_row, dashboard.WARNING))
                 self.assertTrue((title_row[:, -round(20 * s):] == np.array(dashboard.SURFACE)).all())
 
+    def test_latest_speech_is_shown_even_when_a_route_marker_is_visible(self):
+        def bar(**kwargs):
+            return draw(black(), [], **kwargs)[1080:, 460:]
+
+        self.assertTrue(np.array_equal(bar(message="Hello", checkpoint=CUE), bar(message="Hello")))
+        self.assertFalse(np.array_equal(bar(message="Hello"), bar(message="Goodbye")))
+        self.assertTrue(has_colour(bar(message="Hello", speaking=True), dashboard.ACCENT))
+        self.assertFalse(has_colour(bar(message="Hello"), dashboard.ACCENT))
+
+    def test_summary_popup_shows_every_object_and_fits_the_picture(self):
+        names = ("Two people", "Three chairs", "Two dining tables", "Two backpacks", "Two bottles")
+        text = " ".join(f"{name}, left, centre and right of view." for name in names)
+        recent = tuple(("10:00:00", f"Message number {i} that was spoken a moment ago.") for i in range(8))
+        for height, width in ((1080, 1920), (1920, 1080), (720, 960)):
+            with self.subTest(size=(width, height)):
+                with patch.object(dashboard, "_put", wraps=dashboard._put) as put:
+                    out = draw(black(height, width), [], summary=(text, recent))
+                shown = " ".join(call.args[1] for call in put.call_args_list)
+                for name in names:
+                    self.assertIn(f"{name}, left, centre and right of view.", shown)
+                self.assertIn("Message number 0", shown)
+                picture = out[:height, out.shape[1] - width:]
+                self.assertTrue(has_colour(picture, dashboard.ACCENT))
+                self.assertFalse(has_colour(picture[:10], dashboard.ACCENT))
+
     def test_only_steps_around_the_current_one_are_listed(self):
         steps = [(str(i), "done" if i < 8 else "current" if i == 8 else "todo") for i in range(12)]
         shown = _visible_steps(steps)
@@ -193,7 +218,8 @@ class TestShow(unittest.TestCase):
         from src.capture import Frame
 
         voice = MagicMock(muted=False)
-        voice.manager.last_spoken_text = "Person, centre of view."
+        voice.summary_popup.return_value = ("Person, centre of view.", [("10:00:00", "Chair, left of view.")])
+        voice.manager.latest_speech = ("Person, centre of view.", True)
         for mode in ("none", "basic", "lounge"):
             route = None if mode == "none" else Route() if mode == "basic" else LoungeRoute()
             for status in ("ok", "lost"):

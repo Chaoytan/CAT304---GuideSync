@@ -17,6 +17,26 @@ def chair(x=320):
 
 
 class TestTtsManager(unittest.TestCase):
+    def test_latest_speech_changes_when_speaking_starts(self):
+        with SpeechManager(FakeEngine(duration=0.3), SpeechConfig()) as m:
+            self.assertEqual(m.latest_speech, ("", False))
+            for text in ("First", "Second"):
+                m.say(text)
+                time.sleep(0.15)
+                self.assertEqual(m.latest_speech, (text, True))
+                self.assertTrue(m.wait_until_idle(2))
+                self.assertEqual(m.latest_speech, (text, False))
+
+    def test_latest_speech_shows_an_interrupted_message_until_the_next_one(self):
+        with SpeechManager(FakeEngine(duration=5), SpeechConfig()) as m:
+            m.say("Long message")
+            time.sleep(0.15)
+            m.submit({"type": "system", "event": "camera_lost"})
+            time.sleep(0.15)
+            text, speaking = m.latest_speech
+            self.assertTrue(text.startswith("Camera disconnected"))
+            self.assertTrue(speaking)
+
     def test_cooldowns_count_down_to_nothing(self):
         now = [100.0]
         m = SpeechManager(FakeEngine(), SpeechConfig(cooldown_s=5.0), clock=lambda: now[0], autostart=False)

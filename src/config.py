@@ -115,6 +115,7 @@ SPEECH_VOICE = os.environ.get("SPEECH_VOICE", "zira")
 MIN_GAP_BETWEEN_SPEECH_S = 1.0
 TTS_OBJECT_TTL_S = 2.0
 REPEAT_COOLDOWN_S = 5.0
+SUMMARY_POPUP_S = 8.0  # the summary pop-up stays this long after the summary was spoken
 LOG_DIR = "logs"
 
 

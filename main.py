@@ -201,6 +201,7 @@ def _build_voice(no_voice: bool) -> VoiceGuidance:
 
 def _show(frame: Frame, accepted, fps: float, latency_ms: float, voice: VoiceGuidance, checkpoint, status: str, route, route_mode: str) -> int:
     """Draw the team debug window and return the pressed key code."""
+    message, speaking = voice.manager.latest_speech
     view = dashboard.draw(
         frame.image,
         accepted,
@@ -209,8 +210,10 @@ def _show(frame: Frame, accepted, fps: float, latency_ms: float, voice: VoiceGui
         muted=voice.muted,
         checkpoint=checkpoint,
         camera_status=status,
-        last_message=voice.manager.last_spoken_text,
+        message=message,
+        speaking=speaking,
         cooldowns=voice.object_cooldowns(),
+        summary=voice.summary_popup(),
         route_mode=route_mode,
         progress=route.progress() if route is not None else (),
     )

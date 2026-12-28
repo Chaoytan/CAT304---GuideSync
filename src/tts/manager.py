@@ -20,7 +20,7 @@ import threading
 import time
 from collections import Counter, deque
 from dataclasses import dataclass, field
-from typing import Any, Callable, Deque, Dict, List, Optional
+from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
 from .adapters import AdapterOptions, normalize
 from .engine import SpeechEngine
@@ -86,6 +86,8 @@ class SpeechManager:
         self._current: Optional[Message] = None
         self._last_spoken_end: Dict[str, float] = {}
         self._last_spoken_msg: Optional[Message] = None
+        self._latest_started: Optional[Message] = None
+        self._recent: Deque[Tuple[str, str]] = deque(maxlen=8)   # (time of day, text), oldest first
         self._scene: Dict[str, Message] = {}
         self._scene_time: Dict[str, float] = {}
         self._paused = False
@@ -355,10 +357,16 @@ class SpeechManager:
         return [e for e in self.get_log() if e["event"] == "spoken"]
 
     @property
-    def last_spoken_text(self) -> str:
-        """The last message that was spoken completely, without copying the whole log."""
-        last = self._last_spoken_msg
-        return last.text if last is not None else ""
+    def latest_speech(self) -> Tuple[str, bool]:
+        """The newest message whose speech has started, and whether it is still being spoken."""
+        with self._cond:
+            latest = self._latest_started
+            return (latest.text, latest is self._current) if latest is not None else ("", False)
+
+    def recent_speech(self) -> List[Tuple[str, str]]:
+        """The last few spoken messages as (time of day, text), newest first, without summaries."""
+        with self._cond:
+            return list(reversed(self._recent))
 
     def stats(self) -> Dict[str, Any]:
         """Counts, drop reasons and onset-latency percentiles (successful events only)."""
@@ -462,6 +470,7 @@ class SpeechManager:
 
             def _on_start() -> None:
                 onset["t"] = self.clock()
+                self._latest_started = msg
 
             outcome, error = "failed", None
             try:
@@ -475,6 +484,9 @@ class SpeechManager:
                 if outcome == "spoken":
                     self._last_spoken_end[msg.effective_key] = end
                     self._last_spoken_msg = msg
+                    if msg.meta.get("user_request") != "summary":
+                        self._recent.append((time.strftime("%H:%M:%S"), msg.text))
+                    self._latest_started = msg   # some drivers skip the started event
                     onset_t = onset.get("t", end)
                     self._log_event("spoken", msg, onset=onset_t, end=end,
                                     latency_s=onset_t - (msg.created_at or onset_t))

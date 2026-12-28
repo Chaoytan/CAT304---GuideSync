@@ -86,6 +86,8 @@ class VoiceGuidance:
         self._speech_config = speech_config
         self._manager: SpeechManager | None = None
         self._muted = False
+        self._summary_text = ""
+        self._summary_until = 0.0
 
     def _build_engine(self) -> SpeechEngine:
         if self._backend_factory is not None:
@@ -157,7 +159,17 @@ class VoiceGuidance:
 
     def summary(self) -> None:
         """Speak a brief summary of recently seen objects."""
-        self.manager.request_summary()
+        self._summary_text = self.manager.request_summary().message.text
+        self._summary_until = time.monotonic() + config.SUMMARY_POPUP_S
+
+    def summary_popup(self) -> tuple[str, list[tuple[str, str]]] | None:
+        """Return the summary text and the recent messages while the pop-up should be open."""
+        now = time.monotonic()
+        if self.manager.latest_speech == (self._summary_text, True):
+            self._summary_until = now + config.SUMMARY_POPUP_S  # count from the end of the speech
+        if now >= self._summary_until:
+            return None
+        return self._summary_text, self.manager.recent_speech()
 
     def cancel_objects(self, reason: str = "camera_lost") -> int:
         """Drop queued object announcements (e.g. on camera loss)."""

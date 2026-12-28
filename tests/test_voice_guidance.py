@@ -1,6 +1,8 @@
 import time
 import unittest
+from unittest import mock
 
+from src import config
 from src.voice_guidance import PrintBackend, VoiceGuidance
 from src.detection_types import Detection
 
@@ -43,6 +45,25 @@ class TestVoice(unittest.TestCase):
         v.speak("Hello")
         self.assertTrue(v.manager.wait_until_idle(2))
         self.assertEqual(v.object_cooldowns(), [("chair", 5)])
+        v.stop()
+
+    def test_summary_popup_opens_with_everything_and_closes_again(self):
+        v = self.make()
+        self.assertIsNone(v.summary_popup())
+        now = time.monotonic()
+        v.speak([
+            Detection(1, now, "person", 0.9, (10, 10, 50, 50), "left"),
+            Detection(1, now, "chair", 0.9, (10, 10, 50, 50), "right"),
+        ])
+        self.assertTrue(v.manager.wait_until_idle(2))
+        with mock.patch.object(config, "SUMMARY_POPUP_S", 0.2):
+            v.summary()
+            self.assertTrue(v.manager.wait_until_idle(2))
+            text, recent = v.summary_popup()
+            self.assertEqual(text, "Person, left of view. Chair, right of view.")
+            self.assertEqual(self.backend.spoken[-1], text)
+            self.assertEqual([m for _, m in recent], ["Chair, right of view.", "Person, left of view."])
+            self.assertTrue(wait_for(lambda: v.summary_popup() is None))
         v.stop()
 
     def test_none_is_ignored(self):

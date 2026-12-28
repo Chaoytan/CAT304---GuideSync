@@ -1,9 +1,9 @@
 """Team dashboard (OpenCV window; the wearer hears speech only).
 
 Layout: status, route progress and keys in a panel on the left, the camera
-picture on the right, and the last message in a bar below the picture. Only
-detection labels, zone captions and the camera-lost notice are drawn on the
-picture itself.
+picture on the right, and the latest speech in a bar below the picture. Only
+detection labels, zone captions, the camera-lost notice and the summary pop-up
+are drawn on the picture itself.
 """
 from __future__ import annotations
 
@@ -354,7 +354,7 @@ def _message_bar(height: int, width: int, title: str, message: str, cooldowns: t
     bar[:max(1, round(2 * s))] = BORDER
     left, size = round(28 * s), round(40 * s)
     small, middle = round(22 * s), round(26 * s)
-    _put(bar, title, left, middle, small, MUTED_TEXT, True)
+    _put(bar, title, left, middle, small, ACCENT if title == "SPEAKING NOW" else MUTED_TEXT, True)
     x = left + _text_width(title, small, True) + round(60 * s)
     for i, (name, seconds) in enumerate(cooldowns):
         text = f"{name.capitalize()} {seconds} s"
@@ -370,6 +370,35 @@ def _message_bar(height: int, width: int, title: str, message: str, cooldowns: t
     return bar
 
 
+@lru_cache(maxsize=2)
+def _summary_popup(max_width: int, max_height: int, text: str, recent: tuple[tuple[str, str], ...], s: float) -> np.ndarray:
+    """Draw the summary, one object per line, and below it the recent messages that still fit."""
+    def px(value: float) -> int:
+        return round(value * s)
+
+    pad, size, small = px(40), px(40), px(28)
+    width = min(max_width, px(1200))
+    inner = width - 2 * pad
+    sentences = [f"{part.rstrip('.')}." for part in text.split(". ") if part]
+    rows = [("SUMMARY", px(24), MUTED_TEXT, True, px(44))]
+    rows += [(line, size, TEXT, False, px(54)) for part in sentences for line in _wrap(part, size, inner, 3)]
+    if recent:
+        rows.append(("SPOKEN RECENTLY", px(24), MUTED_TEXT, True, px(76)))
+    for spoken_at, message in recent:
+        lines = _wrap(f"{spoken_at}   {message}", small, inner, 3)
+        if sum(row[4] for row in rows) + len(lines) * px(40) + 2 * pad > max_height:
+            break
+        rows += [(line, small, TEXT, False, px(40)) for line in lines]
+
+    popup = _surface(min(max_height, sum(row[4] for row in rows) + 2 * pad), width)
+    y = pad - px(22)
+    for line, line_size, colour, bold, row_height in rows:
+        y += row_height
+        _put(popup, line, pad, y - px(12), line_size, colour, bold)
+    cv2.rectangle(popup, (0, 0), (width - 1, popup.shape[0] - 1), ACCENT, max(2, px(3)))
+    return popup
+
+
 def draw(
     frame: np.ndarray,
     detections: Iterable,
@@ -379,8 +408,10 @@ def draw(
     muted: bool = False,
     checkpoint: dict | None = None,
     camera_status: str = "ok",
-    last_message: str = "",
+    message: str = "",
+    speaking: bool = False,
     cooldowns: Iterable[tuple[str, int]] = (),
+    summary: tuple[str, Iterable[tuple[str, str]]] | None = None,
     route_mode: str = "none",
     progress: Iterable[tuple[str, str]] = (),
     detector_width: int = config.INPUT_WIDTH,
@@ -408,10 +439,14 @@ def draw(
     if camera_status == "ok":
         _draw_zones(picture, s)
         _draw_detections(picture, detections, w / detector_width, s)
+        if summary is not None:
+            margin = round(40 * s)
+            popup = _summary_popup(w - 2 * margin, h - 2 * margin, summary[0], tuple(summary[1]), s)
+            x, y = (w - popup.shape[1]) // 2, (h - popup.shape[0]) // 2
+            picture[y:y + popup.shape[0], x:x + popup.shape[1]] = popup
     else:
         _draw_camera_lost(picture, s)
 
-    cue = checkpoint.get("text") if checkpoint else None
-    title, message = ("ROUTE CUE", cue) if cue else ("LAST SPOKEN", last_message or "Nothing yet")
-    view[h:, left:] = _message_bar(height - h, w, title, message, tuple(cooldowns), s)
+    title = "SPEAKING NOW" if speaking else "LAST SPOKEN"
+    view[h:, left:] = _message_bar(height - h, w, title, message or "Nothing yet", tuple(cooldowns), s)
     return view
