@@ -5,7 +5,7 @@ boxes, and every 5 seconds prints the detector FPS and what it found.
 Press q to quit.
 
 Run from the project folder:
-    $env:CAM_INDEX = "1"
+    $env:CAM_INDEX = "0"   # only if the camera is not index 1
     python scripts/detection/detection_demo.py
 """
 

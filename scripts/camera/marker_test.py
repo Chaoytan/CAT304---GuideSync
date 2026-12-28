@@ -7,7 +7,7 @@ os.environ.setdefault("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0")
 import cv2
 import numpy as np
 
-CAM_INDEX = int(os.environ.get("CAM_INDEX", "0"))
+CAM_INDEX = int(os.environ.get("CAM_INDEX", "1"))
 WIDTH, HEIGHT = 1920, 1080  # 1280x720 1st round, 1920x1080 2nd round
 
 

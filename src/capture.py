@@ -37,18 +37,13 @@ class Frame:
 
 
 def camera_index_from_env(var_name: str = config.CAMERA_INDEX_ENV) -> int:
-    """Read the camera index from an environment variable.
+    """Read the camera index from an environment variable, or use the default.
 
-    Raises a clear error if the variable is missing or not a whole number,
-    so the wrong camera (for example the built-in webcam) is never used by
-    accident.
+    Raises a clear error if the variable is set but is not a whole number.
     """
     value = os.environ.get(var_name)
-    if value is None:
-        raise RuntimeError(
-            f"{var_name} is not set. Find the index with scripts/camera/find_cam.py, "
-            f"then run for example:  $env:{var_name} = \"1\"  (PowerShell)"
-        )
+    if not value:
+        return config.DEFAULT_CAMERA_INDEX
     try:
         return int(value)
     except ValueError as exc:
@@ -140,7 +135,11 @@ class Camera:
             return
         self.last_open_error = "camera did not open"
         if not self._open():
-            raise RuntimeError(f"Could not open camera index {self.index}: {self.last_open_error}")
+            raise RuntimeError(
+                f"Could not open camera index {self.index}: {self.last_open_error}. "
+                f"Find the index with scripts/camera/find_cam.py, then set it, for example:  "
+                f"$env:{config.CAMERA_INDEX_ENV} = \"0\"  (PowerShell)"
+            )
         self._last_frame_time = time.monotonic()
         self._running = True
         self._thread = threading.Thread(target=self._reader_loop, daemon=True)

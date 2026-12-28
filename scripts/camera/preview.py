@@ -4,7 +4,7 @@ import time
 
 import cv2
 
-CAM_INDEX = int(os.environ.get("CAM_INDEX", "0"))
+CAM_INDEX = int(os.environ.get("CAM_INDEX", "1"))
 
 
 def main() -> None:

@@ -13,7 +13,7 @@ Results go to logs/baseline_<date>_<time>/ (not in Git): summary.txt and
 three annotated frames (start, middle, end) to check what was in view.
 
 Run from the project folder:
-    $env:CAM_INDEX = "1"
+    $env:CAM_INDEX = "0"   # only if the camera is not index 1
     python scripts/detection/baseline.py --seconds 20 --note "desk, daylight"
     python scripts/detection/baseline.py --seconds 20 --device 0   # on the NVIDIA GPU
 """

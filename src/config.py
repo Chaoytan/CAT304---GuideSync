@@ -11,7 +11,8 @@ from typing import Dict, Optional, Tuple
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # ---------- Camera (capture.py) ----------
-CAMERA_INDEX_ENV = "CAM_INDEX"  # camera index is read from this environment variable
+CAMERA_INDEX_ENV = "CAM_INDEX"  # environment variable that overrides the default camera index
+DEFAULT_CAMERA_INDEX = 1  # the USB camera; 0 is usually the built-in webcam
 CAMERA_WIDTH = 1920
 CAMERA_HEIGHT = 1080
 CAMERA_FPS = 30

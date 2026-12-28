@@ -15,7 +15,7 @@ python -m pip install -r requirements-gpu.txt      # optional: tested CUDA 13.2 
 
 ## Run
 ```powershell
-$env:CAM_INDEX = "1"                                  # find yours with: python scripts\camera\find_cam.py
+$env:CAM_INDEX = "0"                                  # only if your camera is not index 1 (the default); find yours with: python scripts\camera\find_cam.py
 python main.py                                        # live camera (YOLO11n)
 python main.py --source "http://...:8080/video"       # IP camera stream or video file
 python main.py --fake --no-voice                      # FakeDetector scenario (no camera/YOLO)
@@ -50,7 +50,7 @@ Each `main.py` run writes a CSV (`time`, `fps`, `latency_ms`, `n_detections`, `m
 | `src/obstacle_analyzer.py` | Rule-based priority helper restricted to the five target classes |
 | `src/navigation/` | Module 2: ArUco checkpoint reader (`direction_checkpoint.py`), `LoungeRoute` (`lounge.py`), and `routes/*.json` |
 | `src/voice_guidance.py`, `src/tts/` | Module 3: `VoiceGuidance` facade and priority TTS engine (`pyttsx3` Zira, cooldown, staleness check) |
-| `src/dashboard.py` | Team debug overlay (scaled boxes, zone guides, status bar, wrapped route/message banner) |
+| `src/dashboard.py` | Team dashboard (status, route progress and key panel; camera picture with labelled boxes and zones; message bar) |
 | `scripts/camera/` | Camera diagnostics (`find_cam.py`, `preview.py`, `fps_test.py`, `marker_test.py`) |
 | `scripts/detection/` | Detector demos, evaluation, dataset import, fine-tuning, threshold tuning (`run_detector.py`, `train.py`, etc.) |
 | `scripts/navigation/` | Standalone ArUco checkpoint demo (`checkpoint_demo.py`) |

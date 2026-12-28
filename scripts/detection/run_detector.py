@@ -18,7 +18,7 @@ This script covers my module only. The full controls (pause, repeat,
 summary) and speech belong to the Integration module's main.py.
 
 Run from the project folder:
-    $env:CAM_INDEX = "1"
+    $env:CAM_INDEX = "0"   # only if the camera is not index 1
     python scripts/detection/run_detector.py                         # window, until q
     python scripts/detection/run_detector.py --headless --minutes 15 # stability run
 """
