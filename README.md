@@ -31,7 +31,7 @@ Keys in the `main.py` debug preview window, also listed on the left of the windo
 - `q`: quit
 - `m`: mute/unmute (pause/resume routine speech)
 - `v`: repeat last spoken message
-- `s`: speak summary of recent objects, and show it in full with the recently spoken messages (press again to close)
+- `s`: speak summary of recent objects, and show it in full with the recently spoken messages (press again to close and stop it; while muted it is only shown)
 - `f`: full screen on/off (starts in full screen)
 - With `--route`: `c` confirm checkpoint, `l`/`r` choose branch (`lounge`), `x` reset route
 

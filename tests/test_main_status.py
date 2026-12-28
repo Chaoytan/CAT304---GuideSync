@@ -11,6 +11,7 @@ from src.detection import PersistenceFilter
 from src.detection_types import Detection
 from src.navigation.direction_checkpoint import Route
 from src.navigation.lounge import LoungeRoute
+from src.tts import FakeEngine
 from src.voice_guidance import PrintBackend, VoiceGuidance
 
 LOST = "Camera disconnected. Object announcements stopped."
@@ -88,7 +89,57 @@ class SummaryKeyTests(StatusCase):
         self.assertIsNone(self.voice.summary_popup())
         self.assertTrue(self.voice.manager.wait_until_idle(2))
         self.assertIsNone(self.voice.summary_popup())  # it does not open again by itself
-        self.assertEqual(self.backend.spoken, ["Nothing detected."])
+
+
+class SilentSummaryTests(unittest.TestCase):
+    """Uses an engine that takes time to speak, so speech can be cut off."""
+
+    def setUp(self) -> None:
+        self.engine = FakeEngine(duration=1.0)
+        self.voice = VoiceGuidance()
+        with mock.patch.object(self.voice, "_build_engine", return_value=self.engine):
+            self.voice.start()
+        self.addCleanup(self.voice.stop)
+
+    def press(self, letter: str) -> None:
+        main._handle_key(ord(letter), self.voice, None, None, "none")
+        time.sleep(0.15)
+
+    def test_muted_summary_is_shown_but_never_spoken(self) -> None:
+        self.press("m")
+        self.press("s")
+        self.assertIsNotNone(self.voice.summary_popup())
+        self.press("s")
+        self.assertIsNone(self.voice.summary_popup())
+        self.press("m")
+        self.assertEqual(self.engine.started_at, [])
+
+    def test_closing_the_summary_stops_it(self) -> None:
+        self.press("s")
+        self.press("s")
+        self.assertTrue(self.voice.manager.wait_until_idle(0.5))
+        self.assertEqual(self.engine.interrupted_texts, ["Nothing detected."])
+
+    def test_closing_drops_a_summary_that_is_still_waiting(self) -> None:
+        self.voice.speak("Routine message")
+        time.sleep(0.1)
+        self.press("s")
+        self.press("s")
+        self.assertTrue(self.voice.manager.wait_until_idle(2))
+        self.assertEqual(self.engine.spoken, ["Routine message"])
+
+    def test_muting_stops_a_summary_but_keeps_it_on_screen(self) -> None:
+        self.press("s")
+        self.press("m")
+        self.assertTrue(self.voice.manager.wait_until_idle(0.5))
+        self.assertIsNotNone(self.voice.summary_popup())
+
+    def test_camera_loss_cuts_off_a_summary(self) -> None:
+        self.press("s")
+        main.handle_camera_status("lost", "ok", self.voice)
+        time.sleep(0.15)
+        self.assertEqual(self.engine.interrupted_texts, ["Nothing detected."])
+        self.assertEqual(self.voice.manager.latest_speech, (LOST, True))
 
 
 class MainFailureTests(StatusCase):

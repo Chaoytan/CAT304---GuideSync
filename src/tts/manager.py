@@ -275,8 +275,8 @@ class SpeechManager:
                       bypass_cooldown=True, meta={"user_request": "repeat"})
         return self._submit_message(msg)
 
-    def request_summary(self) -> SubmitResult:
-        """User asks 'what do you see?'. Summarises recent object messages."""
+    def summary_message(self) -> Message:
+        """Build the answer to 'what do you see?' from recent object messages, without speaking it."""
         now = self.clock()
         with self._cond:
             recent = [m for k, m in self._scene.items()
@@ -286,9 +286,21 @@ class SpeechManager:
             text = " ".join(m.text.rstrip(".") + "." for m in recent)
         else:
             text = self.config.summary_empty_text
-        msg = Message(text=text, priority=Priority.USER_REQUEST, key="user:summary", kind=KIND_USER,
-                      bypass_cooldown=True, meta={"user_request": "summary"})
-        return self._submit_message(msg)
+        return Message(text=text, priority=Priority.USER_REQUEST, key="user:summary", kind=KIND_USER,
+                       bypass_cooldown=True, meta={"user_request": "summary"})
+
+    def request_summary(self) -> SubmitResult:
+        """Speak a summary of recent object messages."""
+        return self._submit_message(self.summary_message())
+
+    def cancel(self, msg: Message) -> None:
+        """Drop this exact message if it is waiting, or stop it if it is being spoken."""
+        with self._cond:
+            if msg is self._current:
+                self.engine.interrupt()
+            elif any(msg is m for m in self._pending):
+                self._pending = [m for m in self._pending if m is not msg]
+                self._log_event("dropped", msg, reason="cancelled")
 
     def cancel_pending(self, kinds: Optional[List[str]] = None, interrupt_current: bool = True,
                        reason: str = "cancelled") -> int:

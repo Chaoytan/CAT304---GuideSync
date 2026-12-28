@@ -264,6 +264,28 @@ class Pyttsx3Engine(SpeechEngine):
         except Exception:  # noqa: BLE001
             pass
 
+    def _wait_until_silent(self, eng: Any, timeout: float = 1.0) -> bool:
+        """Handle the late events of a stopped sentence, so they do not end the next one.
+
+        Windows (SAPI5) sends two "finished" events after a stop, up to about 0.3 s
+        later. Without this wait the next message counts as finished while it is still
+        audible, and can then no longer be interrupted. Returns False on a timeout.
+        """
+        sapi_voice = getattr(getattr(getattr(eng, "proxy", None), "_driver", None), "_tts", None)
+        deadline = time.monotonic() + timeout
+        quiet = 0
+        while quiet < 5:
+            if time.monotonic() > deadline:
+                return False
+            eng.iterate()
+            time.sleep(0.01)
+            try:
+                silent = sapi_voice.Status.RunningState == 1  # 1 = everything is spoken or purged
+            except Exception:  # noqa: BLE001 - not SAPI5
+                silent = not eng.isBusy()
+            quiet = quiet + 1 if silent else 0
+        return True
+
     def _speak_in_thread(self, text: str, on_start: Optional[Callable[[], None]]) -> bool:
         if self.interrupted:
             return False
@@ -304,6 +326,8 @@ class Pyttsx3Engine(SpeechEngine):
             while not state["done"]:
                 if self.interrupted:
                     eng.stop()
+                    if not self._wait_until_silent(eng):
+                        self._teardown_engine()
                     interrupted = True
                     break
                 if time.monotonic() > deadline:

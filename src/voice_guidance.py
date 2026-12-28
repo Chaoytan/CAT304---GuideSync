@@ -133,6 +133,8 @@ class VoiceGuidance:
         self._muted = True
         if self._manager is not None:
             self._manager.pause()
+            if self._summary is not None:
+                self._manager.cancel(self._summary)  # the pop-up stays open
 
     def unmute(self) -> None:
         self._muted = False
@@ -160,7 +162,10 @@ class VoiceGuidance:
 
     def summary(self) -> None:
         """Speak a brief summary of recently seen objects."""
-        self._summary = self.manager.request_summary().message
+        if self.muted:
+            self._summary = self.manager.summary_message()  # shown on the dashboard only
+        else:
+            self._summary = self.manager.request_summary().message
         self._summary_until = time.monotonic() + config.SUMMARY_POPUP_S
 
     def summary_popup(self) -> tuple[str, list[tuple[str, str]]] | None:
@@ -177,8 +182,10 @@ class VoiceGuidance:
         return self._summary.text, self.manager.recent_speech()
 
     def close_summary(self) -> None:
-        """Close the summary pop-up. The speech is not stopped."""
-        self._summary = None
+        """Close the summary pop-up and stop speaking the summary."""
+        if self._summary is not None:
+            self.manager.cancel(self._summary)
+            self._summary = None
 
     def cancel_objects(self, reason: str = "camera_lost") -> int:
         """Drop queued object announcements (e.g. on camera loss)."""

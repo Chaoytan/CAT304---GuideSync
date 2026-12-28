@@ -81,6 +81,32 @@ class FakePyttsx3Engine:
                 self.cbs["finished-utterance"](name=None, completed=True)
 
 
+class FakeSapiEngine(FakePyttsx3Engine):
+    """Like Windows SAPI5: after stop() two late "finished" events arrive, 0.1 s apart."""
+
+    def __init__(self):
+        super().__init__(speak_ticks=30)
+        self.late = []
+        self.status = types.SimpleNamespace(RunningState=1)
+        self.proxy = types.SimpleNamespace(
+            _driver=types.SimpleNamespace(_tts=types.SimpleNamespace(Status=self.status)))
+
+    def stop(self):
+        super().stop()
+        now = time.monotonic()
+        self.late = [now + 0.05, now + 0.15]
+        self.status.RunningState = 0
+
+    def iterate(self):
+        if self.late and time.monotonic() >= self.late[0]:
+            self.late.pop(0)
+            if not self.late:
+                self.status.RunningState = 1
+            if "finished-utterance" in self.cbs:
+                self.cbs["finished-utterance"](name=None, completed=False)
+        super().iterate()
+
+
 class TestPyttsx3Engine(unittest.TestCase):
     def setUp(self):
         FakePyttsx3Engine.instances.clear()
@@ -115,6 +141,17 @@ class TestPyttsx3Engine(unittest.TestCase):
             t0 = time.monotonic()
             self.assertFalse(eng.speak("a very long sentence"))
             self.assertLess(time.monotonic() - t0, 2)
+            eng.shutdown()
+
+    def test_message_after_an_interruption_is_spoken_completely(self):
+        self.fake_mod.init = lambda *a, **k: FakeSapiEngine()
+        with patch.dict(sys.modules, {"pyttsx3": self.fake_mod}):
+            eng = Pyttsx3Engine()
+            threading.Timer(0.1, eng.interrupt).start()
+            self.assertFalse(eng.speak("a sentence that is cut off"))
+            eng.clear_interrupt()
+            self.assertTrue(eng.speak("camera disconnected"))
+            self.assertEqual(FakePyttsx3Engine.instances[-1].spoken, ["camera disconnected"])
             eng.shutdown()
 
     def test_works_through_manager_and_recreates_after_interrupt(self):
