@@ -105,6 +105,18 @@ class SilentSummaryTests(unittest.TestCase):
         main._handle_key(ord(letter), self.voice, None, None, "none")
         time.sleep(0.15)
 
+    def test_confirm_stops_the_old_cue_and_gives_the_instruction(self) -> None:
+        route = LoungeRoute()
+        event = route.observe([10])
+        self.voice.speak(event)
+        deadline = time.monotonic() + 2
+        while not self.voice.manager.latest_speech[1] and time.monotonic() < deadline:
+            time.sleep(0.005)
+        main._handle_key(ord("c"), self.voice, route, event, "lounge")
+        self.assertTrue(self.voice.manager.wait_until_idle(3))
+        self.assertEqual(self.engine.interrupted_texts, [route.cues["entrance"]])
+        self.assertEqual(self.engine.spoken[-1], route.cues["entrance_confirmed"])
+
     def test_muted_summary_is_shown_but_never_spoken(self) -> None:
         self.press("m")
         self.press("s")

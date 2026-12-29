@@ -88,13 +88,13 @@ class ButtonTests(unittest.TestCase):
         return self.backend.spoken[already:]
 
     def test_whole_right_branch_by_phone(self) -> None:
-        self.assertEqual(self.press("confirm", [10]), ["Confirmed."])
+        self.assertEqual(self.press("confirm", [10]), [self.route.cues["entrance_confirmed"]])
         self.assertIsNone(self.checkpoint)
         self.assertEqual(self.press("confirm", [20, 30]), ["Choose left or right."])
         self.assertEqual(self.press("right", [20, 30]), [self.route.cues["right"]])
-        self.assertEqual(self.press("confirm", [50]), ["Confirmed."])
+        self.assertEqual(self.press("confirm", [50]), [self.route.cues["turn_confirmed"]])
         self.assertEqual(self.press("left", [60]), ["Cannot choose now. The junction markers are not in view."])
-        self.assertEqual(self.press("confirm", [60]), ["Confirmed."])
+        self.assertEqual(self.press("confirm", [60]), [self.route.cues["destination_confirmed"]])
         self.assertEqual(self.press("confirm", [60]), ["The route is already complete."])
 
     def test_confirm_without_the_marker_changes_nothing(self) -> None:
@@ -103,11 +103,10 @@ class ButtonTests(unittest.TestCase):
                              ["Cannot confirm yet. The checkpoint marker is not in view."])
         self.assertEqual(self.route.state, "entrance")
 
-    def test_repeat_gives_the_route_cue_not_the_feedback(self) -> None:
-        self.voice.speak(self.route.observe([10]))
-        self.assertTrue(self.voice.manager.wait_until_idle(2))
+    def test_repeat_gives_the_instruction_not_the_feedback(self) -> None:
         self.press("confirm", [10])
-        self.assertEqual(self.press("repeat"), [self.route.cues["entrance"]])
+        self.press("confirm")  # "Cannot confirm yet."
+        self.assertEqual(self.press("repeat"), [self.route.cues["entrance_confirmed"]])
 
     def test_while_muted_other_actions_only_say_muted(self) -> None:
         notice = "You are muted. Unmute to continue."

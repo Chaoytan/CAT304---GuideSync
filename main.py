@@ -204,11 +204,13 @@ def _handle_key(key: int, voice: VoiceGuidance, route, checkpoint: dict | None, 
             route.reset()
             return True, None
         if key == ord("c") and checkpoint is not None:
-            route.confirm(checkpoint.get("expected"))
+            if route.confirm(checkpoint.get("expected")):
+                voice.answer_route(route.confirmation)  # the instruction for this checkpoint
+                return True, None  # its cue is used up; wait for the next camera frame
         elif route_mode == "lounge" and key in (ord("l"), ord("r")):
             selection = route.choose("left" if key == ord("l") else "right")
             if selection:
-                voice.speak(selection)
+                voice.answer_route(selection)
                 return True, selection
     return True, checkpoint
 
@@ -231,8 +233,7 @@ def _handle_phone(phone: PhoneRemote, voice: VoiceGuidance, route, checkpoint: d
             voice.feedback("Voice muted." if voice.muted else "Voice on.")
         elif button == "confirm":
             if route.progress() != before:
-                voice.feedback("Confirmed.")
-                updated = None  # this cue is used up; wait for the next camera frame
+                pass  # the route has answered with "Confirmed." and the instruction
             elif status == "complete":
                 voice.feedback("The route is already complete.")
             elif status == "choice_visible":

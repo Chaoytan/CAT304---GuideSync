@@ -11,6 +11,7 @@ import unittest
 
 import numpy as np
 
+from src import config
 from src.detection_types import Detection
 from src.overlay import GREEN, GREY, draw_boxes, draw_overlay, draw_status_bar
 
@@ -35,8 +36,8 @@ class OverlayTests(unittest.TestCase):
     def test_zone_lines_drawn(self) -> None:
         image = blank()
         draw_boxes(image, [])
-        self.assertTrue(image[300, 213].any())  # line at 1/3 of 640
-        self.assertTrue(image[300, 426].any())  # line at 2/3 of 640
+        self.assertTrue(image[300, int(640 * config.ZONE_LEFT_END)].any())  # left line
+        self.assertTrue(image[300, int(640 * config.ZONE_RIGHT_START)].any())  # right line
         self.assertFalse(image[300, 320].any())  # nothing in between
 
     def test_status_bar_only_at_top(self) -> None:

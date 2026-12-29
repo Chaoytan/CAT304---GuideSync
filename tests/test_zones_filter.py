@@ -15,7 +15,7 @@ def make(class_name: str, frame_id: int = 0) -> Detection:
 
 
 class ZoneTests(unittest.TestCase):
-    """Box centre decides the zone; frame is 640 px wide, thirds at 213.3 and 426.7."""
+    """Box centre decides the zone; frame is 640 px wide, lines at 256 and 384."""
 
     def test_left_centre_right(self) -> None:
         self.assertEqual(zone_for_box((0, 0, 100, 50), 640), "left")  # centre 50
@@ -28,13 +28,19 @@ class ZoneTests(unittest.TestCase):
 
     def test_boundaries(self) -> None:
         # Exactly on a line goes to the zone on its right.
-        self.assertEqual(zone_for_box((640 / 3, 0, 640 / 3, 0), 640), "centre")
-        self.assertEqual(zone_for_box((1280 / 3, 0, 1280 / 3, 0), 640), "right")
+        self.assertEqual(zone_for_box((255, 0, 255, 0), 640), "left")
+        self.assertEqual(zone_for_box((256, 0, 256, 0), 640), "centre")
+        self.assertEqual(zone_for_box((384, 0, 384, 0), 640), "right")
+
+    def test_box_across_the_whole_centre_is_in_the_way(self) -> None:
+        # Its centre is at 230 px, which alone would be "left".
+        self.assertEqual(zone_for_box((60, 0, 400, 300), 640), "centre")
+        self.assertEqual(zone_for_box((60, 0, 380, 300), 640), "left")
 
     def test_custom_boundaries(self) -> None:
-        # A narrow centre zone (40% to 60%).
-        self.assertEqual(zone_for_box((230, 0, 270, 50), 640, 0.4, 0.6), "left")  # 250 = 39%
-        self.assertEqual(zone_for_box((300, 0, 340, 50), 640, 0.4, 0.6), "centre")  # 320 = 50%
+        # Equal thirds, the old setting.
+        self.assertEqual(zone_for_box((190, 0, 220, 50), 640, 1 / 3, 2 / 3), "left")  # 205 = 32%
+        self.assertEqual(zone_for_box((230, 0, 270, 50), 640, 1 / 3, 2 / 3), "centre")  # 250 = 39%
 
 
 class PersistenceTests(unittest.TestCase):

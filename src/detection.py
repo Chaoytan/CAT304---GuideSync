@@ -47,9 +47,12 @@ def zone_for_box(
 ) -> str:
     """Return "left", "centre" or "right" from the horizontal box centre.
 
+    A box that covers the whole centre zone is always "centre": it is in the way.
     `left_end` and `right_start` are fractions of the frame width.
     """
     x1, _, x2, _ = box_xyxy
+    if x1 <= left_end * frame_width and x2 >= right_start * frame_width:
+        return "centre"
     centre = (x1 + x2) / 2 / frame_width
     if centre < left_end:
         return "left"

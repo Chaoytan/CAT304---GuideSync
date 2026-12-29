@@ -78,6 +78,7 @@ class Route:
         """Start again at the first checkpoint with nothing awaiting confirmation."""
         self.index = 0
         self.pending: int | None = None
+        self.confirmation: dict[str, Any] | None = None  # what to say after the last confirm()
 
     def observe(self, ids: Iterable[int]) -> dict[str, Any]:
         """Report a candidate cue only for a single expected marker."""
@@ -112,6 +113,14 @@ class Route:
         """Operator confirms at this checkpoint while its marker is still visible."""
         if self.pending is None or marker_id != self.pending:
             return False
+        self.confirmation = {
+            "status": "confirmed",
+            "name": self.steps[self.index]["name"],
+            "seen": [marker_id],
+            "expected": None,
+            "text": self.steps[self.index].get("confirmed", "Confirmed."),
+            "duplicate_key": f"checkpoint:{marker_id}:confirmed",
+        }
         self.index += 1
         self.pending = None
         return True

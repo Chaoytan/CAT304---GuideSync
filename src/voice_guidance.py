@@ -15,6 +15,7 @@ from src.distance import object_distance
 from src.tts import (
     AdapterOptions,
     KIND_OBJECT,
+    KIND_ROUTE,
     KIND_USER,
     Message,
     Priority,
@@ -163,6 +164,11 @@ class VoiceGuidance:
         if decision is None:
             return
         self.manager.submit(decision, **kwargs)
+
+    def answer_route(self, event: dict[str, Any]) -> None:
+        """Say the instruction after a confirm or a branch choice, in place of the old cue."""
+        self.manager.cancel_pending([KIND_ROUTE], reason="answered")
+        self.speak(event)
 
     def feedback(self, text: str) -> Message:
         """Answer a phone press. Heard while muted, and "repeat" does not say it again."""

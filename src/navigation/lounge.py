@@ -41,6 +41,7 @@ class LoungeRoute:
         """Reset route progress back to the entrance checkpoint."""
         self.state = "entrance"
         self.pending: int | None = None
+        self.confirmation: dict[str, Any] | None = None  # what to say after the last confirm()
         self.choice_ready = False
 
     def observe(self, ids: Iterable[int]) -> dict[str, Any]:
@@ -87,6 +88,14 @@ class LoungeRoute:
         """Confirm a visible ordinary checkpoint, never a choice."""
         if self.pending is None or self.pending != marker_id:
             return False
+        self.confirmation = {
+            "status": "confirmed",
+            "name": self.state,
+            "seen": [marker_id],
+            "expected": None,
+            "text": self.cues.get(f"{self.state}_confirmed", "Confirmed."),
+            "duplicate_key": f"lounge:{self.state}:confirmed",
+        }
         self.state = self.stops[self.state][1]
         self.pending = None
         return True
