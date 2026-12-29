@@ -1,3 +1,6 @@
+import csv
+import os
+import tempfile
 import time
 import unittest
 from unittest import mock
@@ -26,6 +29,42 @@ class TestVoice(unittest.TestCase):
         v.speak({"message": "Person ahead", "direction": "centre", "priority": "high"})
         self.assertTrue(wait_for(lambda: self.backend.spoken == ["Person ahead"]))
         v.stop()
+
+    def test_failed_voice_is_reported_until_it_works_again(self):
+        class BrokenOnce(PrintBackend):
+            broken = True
+
+            def say(self, text):
+                if self.broken:
+                    raise RuntimeError("no audio device")
+
+        backend = BrokenOnce()
+        with VoiceGuidance(lambda: backend, min_gap=0) as v:
+            v.speak("Hello")
+            self.assertTrue(wait_for(lambda: v.failed))
+            backend.broken = False
+            v.speak("Hello again")
+            self.assertTrue(wait_for(lambda: not v.failed))
+
+    def test_voice_that_cannot_start_is_reported(self):
+        v = VoiceGuidance()
+        with mock.patch("src.voice_guidance.Pyttsx3Engine", side_effect=RuntimeError("no voice")):
+            v.start()
+        self.assertTrue(v.failed)
+        v.stop()
+
+    def test_speech_log_has_results_but_not_every_repeat(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "speech.csv")
+            v = VoiceGuidance(PrintBackend, min_gap=0, log_path=path).start()
+            for _ in range(20):
+                v.speak([Detection(1, time.monotonic(), "chair", 0.9, (10, 10, 50, 50), "left")])
+                self.assertTrue(v.manager.wait_until_idle(2))
+            with open(path, newline="", encoding="utf-8") as file:  # readable while running
+                rows = list(csv.DictReader(file))
+            v.stop()
+        self.assertEqual([(r["event"], r["text"]) for r in rows], [("spoken", "Chair, left of view.")])
+        self.assertGreaterEqual(float(rows[0]["latency_s"]), 0)
 
     def test_muted_does_not_speak(self):
         v = self.make()

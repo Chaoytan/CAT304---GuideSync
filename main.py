@@ -30,7 +30,7 @@ import cv2
 from src import config
 from src.capture import Camera, Frame, camera_index_from_env
 from src.detection import Detector, PersistenceFilter
-from src.distance import MarkerDistance, object_distance
+from src.distance import MarkerDistance, mark_too_far, object_distance
 from src.fake_detector import DEMO_LENGTH_S, DEMO_SCENARIO, FakeDetector, Tick
 from src import dashboard
 from src.navigation.direction_checkpoint import MarkerReader, Route
@@ -129,6 +129,30 @@ class _SourceCapture:
             self._cap.release()
 
 
+class _FpsMeter:
+    """Frames handled per second, from the time between frames, so drawing and waiting count too."""
+
+    def __init__(self) -> None:
+        self._last: float | None = None
+        self._interval = 0.0
+
+    @property
+    def fps(self) -> float:
+        """Return the smoothed rate, or 0 while it is not known yet."""
+        return 1 / self._interval if self._interval else 0.0
+
+    def tick(self, now: float) -> None:
+        """Count one handled frame."""
+        if self._last is not None and now > self._last:
+            gap = now - self._last
+            self._interval = 0.9 * self._interval + 0.1 * gap if self._interval else gap
+        self._last = now
+
+    def reset(self) -> None:
+        """Start again after a camera loss, so that the pause is not counted."""
+        self._last, self._interval = None, 0.0
+
+
 WINDOW_NAME = "GuideSync"
 PHONE_WINDOW_NAME = "Scan with the phone"
 PHONE_KEYS = {"confirm": "c", "left": "l", "right": "r", "repeat": "v", "mute": "m"}
@@ -152,7 +176,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--distance", action="store_true",
                    help="say the approximate distance to markers, and a rough estimate for objects")
     p.add_argument("--marker-cm", type=float, default=config.MARKER_SIZE_M * 100,
-                   help="with --distance: measured side of the printed black square, in cm (default: %(default)g)")
+                   help="measured side of the printed black square, in cm (default: %(default)g)")
     p.add_argument("--phone", action="store_true", help="let a phone on the same Wi-Fi press the main buttons")
     args = p.parse_args()
     if args.fake and (args.distance or args.phone):
@@ -203,7 +227,12 @@ def _handle_key(key: int, voice: VoiceGuidance, route, checkpoint: dict | None, 
         if key == ord("x"):
             route.reset()
             return True, None
-        if key == ord("c") and checkpoint is not None:
+        wants_progress = key == ord("c") or (route_mode == "lounge" and key in (ord("l"), ord("r")))
+        if wants_progress and voice.muted:
+            voice.say_muted()  # the route must not move on without the wearer hearing the instruction
+        elif wants_progress and checkpoint is not None and checkpoint.get("too_far"):
+            pass  # "turn right here" would be said too early; the dashboard and the phone say "move closer"
+        elif key == ord("c") and checkpoint is not None:
             if route.confirm(checkpoint.get("expected")):
                 voice.answer_route(route.confirmation)  # the instruction for this checkpoint
                 return True, None  # its cue is used up; wait for the next camera frame
@@ -225,6 +254,9 @@ def _handle_phone(phone: PhoneRemote, voice: VoiceGuidance, route, checkpoint: d
     while (button := phone.next_press()) is not None:
         if voice.muted and button != "mute":
             voice.say_muted()
+            continue
+        if button in ("confirm", "left", "right") and checkpoint is not None and checkpoint.get("too_far"):
+            voice.feedback("Move closer. The marker is too far away.")
             continue
         before = route.progress() if route is not None else None
         status = checkpoint.get("status") if checkpoint else None
@@ -262,8 +294,8 @@ def _start_phone(route_mode: str, show_qr: bool) -> PhoneRemote | None:
     return phone
 
 
-def _build_voice(no_voice: bool, say_distance: bool = False) -> VoiceGuidance:
-    return VoiceGuidance(backend_factory=PrintBackend if no_voice else None, say_distance=say_distance).start()
+def _build_voice(no_voice: bool, say_distance: bool = False, log_path: str | None = None) -> VoiceGuidance:
+    return VoiceGuidance(backend_factory=PrintBackend if no_voice else None, say_distance=say_distance, log_path=log_path).start()
 
 
 def _describe(detection, say_distance: bool) -> str:
@@ -282,6 +314,7 @@ def _show(frame: Frame, accepted, fps: float, latency_ms: float, voice: VoiceGui
         fps=fps,
         latency_ms=latency_ms,
         muted=voice.muted,
+        voice_failed=voice.failed,
         checkpoint=checkpoint,
         camera_status=status,
         message=message,
@@ -363,7 +396,7 @@ def run_tick_stream(
             dt = time.perf_counter() - t0
             log.writerow([
                 f"{time.time():.3f}",
-                f"{1 / dt:.1f}" if dt > 0 else "0.0",
+                "",  # no camera or detector here, so a speed would mean nothing
                 f"{dt * 1000:.0f}",
                 len(accepted),
                 ", ".join(d.class_name for d in accepted),
@@ -376,10 +409,12 @@ def main() -> None:
     route, reader = _init_route(args.route)
     marker_distance = MarkerDistance(args.marker_cm / 100)
     persistence = PersistenceFilter()
-    voice = _build_voice(args.no_voice, args.distance)
 
     os.makedirs(config.LOG_DIR, exist_ok=True)
-    log_path = os.path.join(config.LOG_DIR, f"run_{datetime.now():%Y%m%d_%H%M%S}.csv")
+    started_at = f"{datetime.now():%Y%m%d_%H%M%S}"
+    log_path = os.path.join(config.LOG_DIR, f"run_{started_at}.csv")
+    speech_log_path = os.path.join(config.LOG_DIR, f"speech_{started_at}.csv")
+    voice = _build_voice(args.no_voice, args.distance, speech_log_path)
 
     cam = None
     phone = None
@@ -401,7 +436,7 @@ def main() -> None:
             _warm_up(cam, detector)
             voice.speak({"type": "system", "event": "started"})
 
-            fps, latency_ms, last_id, prev_status = 0.0, 0.0, -1, "ok"
+            speed, latency_ms, last_id, prev_status = _FpsMeter(), 0.0, -1, "ok"
             last_frame, last_shown = None, 0.0
             last_accepted = []
             last_checkpoint = None
@@ -412,25 +447,25 @@ def main() -> None:
             print("Running. Press q in the window (or Ctrl+C) to stop.")
             while True:
                 frame = cam.get_latest()
+                if getattr(cam, "ended", False):
+                    print("Video file ended.")
+                    voice.manager.wait_until_idle(3.0)
+                    break  # before the status check: the end of a file is not a lost camera
                 status = cam.status
                 prev_status = handle_camera_status(status, prev_status, voice, route, persistence)
                 if status != "ok":
                     last_accepted = []
                     last_checkpoint = None
+                    speed.reset()
                 if last_checkpoint is None:
                     marker_distance.reset()  # camera lost or route reset: say the full cue again
                 if phone is not None:
                     last_checkpoint = _handle_phone(phone, voice, route, last_checkpoint, args.route)
 
-                if getattr(cam, "ended", False):
-                    print("Video file ended.")
-                    voice.manager.wait_until_idle(3.0)
-                    break
-
                 if status != "ok" or frame is None or frame.frame_id == last_id:
                     if not args.no_ui and last_frame is not None:
                         if time.monotonic() - last_shown >= IDLE_REDRAW_S:
-                            key = _show(last_frame, last_accepted, fps, latency_ms, voice, last_checkpoint, status, route, args.route, args.distance)
+                            key = _show(last_frame, last_accepted, speed.fps, latency_ms, voice, last_checkpoint, status, route, args.route, args.distance)
                             last_shown = time.monotonic()
                         else:
                             key = cv2.waitKey(1) & 0xFF
@@ -445,6 +480,8 @@ def main() -> None:
                 t0 = time.perf_counter()
 
                 checkpoint = route.observe(reader.read(frame.image)) if route is not None and reader is not None else None
+                if checkpoint:
+                    mark_too_far(checkpoint, reader.size_ratios, args.marker_cm / 100)
                 if checkpoint and args.distance:
                     marker_distance.update(checkpoint, reader.size_ratios)
                 last_checkpoint = checkpoint
@@ -457,9 +494,8 @@ def main() -> None:
                 if accepted:
                     voice.speak(accepted)
 
-                dt = time.perf_counter() - t0
-                fps = 0.9 * fps + 0.1 * (1 / dt) if fps else 1 / dt
-                latency_ms = dt * 1000
+                speed.tick(time.perf_counter())
+                latency_ms = (time.perf_counter() - t0) * 1000
                 spoken_text = (
                     checkpoint["text"]
                     if checkpoint and checkpoint.get("text")
@@ -467,7 +503,7 @@ def main() -> None:
                 )
                 log.writerow([
                     f"{time.time():.3f}",
-                    f"{fps:.1f}",
+                    f"{speed.fps:.1f}" if speed.fps else "",
                     f"{latency_ms:.0f}",
                     len(accepted),
                     spoken_text,
@@ -475,7 +511,7 @@ def main() -> None:
                 ])
 
                 if not args.no_ui:
-                    key = _show(frame, accepted, fps, latency_ms, voice, checkpoint, status, route, args.route, args.distance)
+                    key = _show(frame, accepted, speed.fps, latency_ms, voice, checkpoint, status, route, args.route, args.distance)
                     last_shown = time.monotonic()
                     keep_running, last_checkpoint = _handle_key(key, voice, route, checkpoint, args.route)
                     if not keep_running:
@@ -492,7 +528,7 @@ def main() -> None:
             cam.stop()
         voice.stop()
         cv2.destroyAllWindows()
-        print(f"Log saved to {log_path}")
+        print(f"Logs saved to {log_path} and {speech_log_path}")
 
 
 if __name__ == "__main__":

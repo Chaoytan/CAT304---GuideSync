@@ -64,6 +64,14 @@ class TestTtsManager(unittest.TestCase):
             self.assertTrue(r.accepted)
             self.assertEqual(m.submit({"text": "   "})[0].reason, "empty")
 
+    def test_moving_into_the_centre_skips_the_cooldown_once(self):
+        eng, m = make(cooldown_s=5)
+        with m:
+            for x in (100, 600, 320, 320, 100):  # left, right, centre, centre, left
+                m.submit(chair(x))
+                self.assertTrue(m.wait_until_idle(2))
+        self.assertEqual(eng.spoken, ["Chair, left of view.", "Chair, centre of view."])
+
     def test_cooldown_suppresses_repeats(self):
         eng, m = make(cooldown_s=0.5)
         with m:

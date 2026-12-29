@@ -14,6 +14,7 @@ import numpy as np
 
 from . import config
 from .detection_types import Detection
+from .zones import zone_lines
 
 GREEN = (0, 255, 0)  # accepted by the persistence filter
 GREY = (160, 160, 160)  # above threshold, but not yet persistent
@@ -24,9 +25,9 @@ FONT = cv2.FONT_HERSHEY_SIMPLEX
 
 
 def draw_zone_lines(image: np.ndarray) -> None:
-    """Draw the two vertical lines that split the frame into zones."""
+    """Draw where the centre zone starts and ends, for objects 1 m and 3 m away."""
     h, w = image.shape[:2]
-    for fraction in (config.ZONE_LEFT_END, config.ZONE_RIGHT_START):
+    for fraction in (f for _, borders in zone_lines() for f in borders):
         x = int(w * fraction)
         cv2.line(image, (x, 0), (x, h), CYAN, 1)
 

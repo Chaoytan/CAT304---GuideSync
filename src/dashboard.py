@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from src import config
 from src.obstacle_analyzer import PRIORITY_RANK, get_priority
+from src.zones import zone_lines
 
 
 def _bgr(hex_colour: str) -> tuple[int, int, int]:
@@ -194,17 +195,24 @@ def _place_label(box, size: tuple[int, int], picture: tuple[int, int], taken) ->
 
 
 def _draw_zones(picture: np.ndarray, s: float) -> None:
-    """Draw faint zone borders, with the zone names at the bottom."""
+    """Draw faint borders of the centre zone for near and far objects, with the zone names at the bottom."""
     h, w = picture.shape[:2]
-    borders = [int(w * config.ZONE_LEFT_END), int(w * config.ZONE_RIGHT_START)]
-    for x in borders:
-        line = picture[:, x:x + max(1, round(2 * s))]
-        line[:] = cv2.addWeighted(line, 0.6, np.full_like(line, 255), 0.4, 0)
-    size, middle = round(24 * s), h - round(26 * s)
-    for name, start, end in zip(("LEFT", "CENTRE", "RIGHT"), [0, *borders], [*borders, w]):
-        x = (start + end - _text_width(name, size, True)) // 2
+
+    def caption(name: str, x: int, middle: int, size: int) -> None:
         _put(picture, name, x + 2, middle + 2, size, (0, 0, 0), True)  # shadow, for bright pictures
         _put(picture, name, x, middle, size, TEXT, True)
+
+    lines = zone_lines()
+    for distance, borders in lines:
+        for x in (int(w * f) for f in borders):
+            line = picture[:, x:x + max(1, round(2 * s))]
+            line[:] = cv2.addWeighted(line, 0.6, np.full_like(line, 255), 0.4, 0)
+            if distance:
+                caption(distance, x + round(8 * s), h - round(64 * s), round(20 * s))
+    start, end = (int(w * f) for f in lines[0][1])  # the names go around the widest centre zone
+    size = round(24 * s)
+    for name, left, right in (("LEFT", 0, start), ("CENTRE", start, end), ("RIGHT", end, w)):
+        caption(name, (left + right - _text_width(name, size, True)) // 2, h - round(26 * s), size)
 
 
 def _draw_detections(picture: np.ndarray, detections: Iterable, box_scale: float, s: float,
@@ -246,14 +254,27 @@ def _draw_camera_lost(picture: np.ndarray, s: float) -> None:
 
 # ---------- Panel and message bar ----------
 
-def _route_hint(checkpoint: dict | None) -> tuple[str, tuple[int, int, int]]:
-    """Explain the checkpoint status in plain words, with a colour."""
+def _usable_status(checkpoint: dict | None, muted: bool) -> str:
+    """Return the checkpoint status, or why C, L and R do nothing now although the marker is visible."""
     status = checkpoint.get("status", "") if checkpoint else ""
+    if status in ("expected_visible", "choice_visible"):
+        if checkpoint.get("too_far"):
+            return "too_far"
+        if muted:
+            return "muted"
+    return status
+
+
+def _route_hint(checkpoint: dict | None, muted: bool = False) -> tuple[str, tuple[int, int, int]]:
+    """Explain the checkpoint status in plain words, with a colour."""
+    status = _usable_status(checkpoint, muted)
     expected = checkpoint.get("expected") if checkpoint else None
     looking = f"Looking for marker {expected}" if expected is not None else "Looking for the junction markers"
     hints = {
         "expected_visible": ("Marker visible: press C", ACCENT),
         "choice_visible": ("Junction visible: press L or R", ACCENT),
+        "too_far": ("Marker visible but too far: move closer", WARNING),
+        "muted": ("Marker visible: press M to unmute first", WARNING),
         "branch_selected": ("Branch selected", ACCENT),
         "complete": ("Route complete", ACCENT),
         "not_visible": (looking, MUTED_TEXT),
@@ -295,7 +316,7 @@ def _draw_step_icon(panel: np.ndarray, x: int, y: int, state: str, s: float) -> 
 
 
 @lru_cache(maxsize=4)
-def _panel(height: int, s: float, camera_status: str, muted: bool, route_mode: str,
+def _panel(height: int, s: float, camera_status: str, muted: bool, voice_failed: bool, route_mode: str,
            progress: tuple[tuple[str, str], ...], hint: tuple, marker_ids: str, status: str) -> np.ndarray:
     """Draw the left panel. Cached, because it rarely changes from one frame to the next."""
     def px(value: float) -> int:
@@ -308,9 +329,10 @@ def _panel(height: int, s: float, camera_status: str, muted: bool, route_mode: s
 
     _put(panel, "GuideSync", left, px(48), px(44), TEXT, True)
     camera_ok = camera_status == "ok"
+    voice = ("Voice not working", ERROR) if voice_failed else ("Voice muted", WARNING) if muted else ("Voice on", ACCENT)
     for y, text, colour in (
         (px(108), "Camera OK" if camera_ok else f"Camera {camera_status}", ACCENT if camera_ok else ERROR),
-        (px(150), "Voice muted" if muted else "Voice on", WARNING if muted else ACCENT),
+        (px(150), *voice),
     ):
         cv2.circle(panel, (left + px(9), y), px(9), colour, -1, cv2.LINE_AA)
         _put(panel, text, left + px(34), y, px(30), TEXT, colour is not ACCENT)
@@ -410,6 +432,7 @@ def draw(
     fps: float = 0.0,
     latency_ms: float = 0.0,
     muted: bool = False,
+    voice_failed: bool = False,
     checkpoint: dict | None = None,
     camera_status: str = "ok",
     message: str = "",
@@ -430,9 +453,9 @@ def draw(
     height = h + round(144 * s)
 
     panel = _panel(
-        height, s, camera_status, muted, route_mode,
-        tuple(progress), _route_hint(checkpoint), _marker_ids(checkpoint),
-        checkpoint.get("status", "") if checkpoint else "",
+        height, s, camera_status, muted, voice_failed, route_mode,
+        tuple(progress), _route_hint(checkpoint, muted), _marker_ids(checkpoint),
+        _usable_status(checkpoint, muted),
     )
     left = panel.shape[1]
     view = np.empty((height, left + w, 3), dtype=np.uint8)

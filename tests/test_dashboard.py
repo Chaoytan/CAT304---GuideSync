@@ -41,7 +41,7 @@ class TestPicture(unittest.TestCase):
             with self.subTest(size=(width, height)):
                 out = draw(np.full((height, width, 3), 90, dtype=np.uint8), [], checkpoint=CUE)
                 picture = out[:height, out.shape[1] - width:]
-                self.assertTrue((picture[:height - 100, :width // 3] == 90).all())
+                self.assertTrue((picture[:height - 100, :width // 4] == 90).all())
 
     def test_small_video_is_enlarged(self):
         out = draw(black(480, 640), [])
@@ -55,6 +55,13 @@ class TestPicture(unittest.TestCase):
         self.assertTrue(has_colour(lost, dashboard.ERROR))
         self.assertLess(int(lost[10, -10, 0]), 100)  # the frozen picture is dimmed
         self.assertFalse(has_colour(lost, dashboard.PRIORITY_COLOURS["high"]))  # no old boxes
+
+    def test_broken_voice_is_shown_in_red(self):
+        def red(**kwargs):
+            return has_colour(draw(black(), [], **kwargs), dashboard.ERROR)
+
+        self.assertFalse(red(muted=True))
+        self.assertTrue(red(muted=True, voice_failed=True))
 
     def test_labels_stay_in_the_picture_and_do_not_overlap(self):
         taken = []
@@ -171,6 +178,12 @@ class TestPanel(unittest.TestCase):
         for event in events:
             self.assertNotEqual(_route_hint(event), _route_hint(None), event["status"])
 
+    def test_marker_that_cannot_be_used_yet_says_why(self):
+        event = {"status": "expected_visible", "expected": 10, "seen": [10]}
+        self.assertIn("press C", _route_hint(event)[0])
+        self.assertIn("unmute", _route_hint(event, muted=True)[0])
+        self.assertIn("move closer", _route_hint({**event, "too_far": True}, muted=True)[0])
+
     def test_key_guide_lists_only_keys_that_work_for_the_route(self):
         import main
 
@@ -182,7 +195,7 @@ class TestPanel(unittest.TestCase):
         self.assertEqual(letters("lounge"), set("mvsfqcxlr"))
         for route_mode in ("none", "basic", "lounge"):
             for letter in "abcdefghijklmnopqrstuvwxyz":
-                voice, route = MagicMock(muted=False), MagicMock()
+                voice, route = MagicMock(muted=False, failed=False), MagicMock()
                 with patch.object(main.dashboard, "toggle_full_screen") as full_screen:
                     keep_running, _ = main._handle_key(
                         ord(letter), voice, None if route_mode == "none" else route, {"expected": 10}, route_mode
@@ -217,7 +230,7 @@ class TestShow(unittest.TestCase):
         import main
         from src.capture import Frame
 
-        voice = MagicMock(muted=False)
+        voice = MagicMock(muted=False, failed=False)
         voice.summary_popup.return_value = ("Person, centre of view.", [("10:00:00", "Chair, left of view.")])
         voice.manager.latest_speech = ("Person, centre of view.", True)
         for mode in ("none", "basic", "lounge"):

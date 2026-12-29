@@ -91,6 +91,37 @@ class SummaryKeyTests(StatusCase):
         self.assertIsNone(self.voice.summary_popup())  # it does not open again by itself
 
 
+class RouteKeyTests(StatusCase):
+    def test_route_keys_do_nothing_while_muted_or_too_far(self) -> None:
+        for muted, too_far in ((True, False), (False, True)):
+            route = LoungeRoute()
+            event = {**route.observe([10]), "too_far": too_far}
+            self.voice.mute() if muted else self.voice.unmute()
+            main._handle_key(ord("c"), self.voice, route, event, "lounge")
+            self.assertEqual(route.state, "entrance")
+            route.state = "choice"
+            event = {**route.observe([20, 30]), "too_far": too_far}
+            main._handle_key(ord("l"), self.voice, route, event, "lounge")
+            self.assertEqual(route.state, "choice")
+        self.assertTrue(self.voice.manager.wait_until_idle(2))
+        self.assertLessEqual(set(self.backend.spoken), {"You are muted. Unmute to continue."})
+        self.assertTrue(self.backend.spoken)
+
+
+class FpsTests(unittest.TestCase):
+    def test_time_between_frames_counts_and_a_camera_loss_does_not(self) -> None:
+        meter = main._FpsMeter()
+        meter.tick(0.0)
+        self.assertEqual(meter.fps, 0)
+        for i in range(1, 50):
+            meter.tick(i * 0.1)
+        self.assertAlmostEqual(meter.fps, 10)
+        meter.reset()
+        meter.tick(100.0)
+        meter.tick(100.1)
+        self.assertAlmostEqual(meter.fps, 10)
+
+
 class SilentSummaryTests(unittest.TestCase):
     """Uses an engine that takes time to speak, so speech can be cut off."""
 

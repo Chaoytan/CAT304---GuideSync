@@ -5,8 +5,11 @@ Run from the project folder:
 """
 
 import unittest
+from unittest import mock
 
-from src.detection import Detection, PersistenceFilter, zone_for_box
+from src import config
+from src.detection import Detection, PersistenceFilter
+from src.zones import path_borders, zone_for_box, zone_for_object
 
 
 def make(class_name: str, frame_id: int = 0) -> Detection:
@@ -87,6 +90,39 @@ class PersistenceTests(unittest.TestCase):
     def test_bad_settings_rejected(self) -> None:
         with self.assertRaises(ValueError):
             PersistenceFilter(min_frames=6, window_frames=5)
+
+
+class WalkingPathTests(unittest.TestCase):
+    """Objects of a known size, placed in a corridor in front of a 640-pixel-wide picture."""
+
+    def zone(self, name: str, side_m: float, distance_m: float, width: int = 640) -> str:
+        pixels = config.MARKER_FOCAL_RATIO * 640 / distance_m  # pixels per metre
+        x = 320 + side_m * pixels
+        half = config.OBJECT_WIDTH_AT_3_M[name] * 3 / distance_m / 2
+        high = config.OBJECT_HEIGHT_AT_3_M[name] * 3 / distance_m
+        box = (x - half, 10, x + half, 10 + high)
+        return zone_for_object(name, tuple(v * width / 640 for v in box), width)
+
+    def test_same_place_in_the_corridor_gives_the_same_zone_at_every_distance(self) -> None:
+        for metres in (1.5, 2, 3):
+            for side, zone in ((-0.7, "left"), (-0.2, "centre"), (0, "centre"), (0.2, "centre"), (0.7, "right")):
+                self.assertEqual(self.zone("bottle", side, metres), zone, (metres, side))
+                self.assertEqual(self.zone("bottle", side, metres, width=1920), zone, (metres, side))
+
+    def test_near_object_a_little_to_the_side_is_still_in_the_way(self) -> None:
+        self.assertEqual(self.zone("bottle", 0.3, 1), "centre")  # the fixed zones said "right"
+
+    def test_path_does_not_get_narrower_beyond_the_measured_range(self) -> None:
+        self.assertEqual(path_borders(8), path_borders(3))
+        self.assertLess(path_borders(1)[0], path_borders(2)[0])
+        self.assertGreater(path_borders(0.1)[0], 0)
+
+    def test_fixed_zones_without_a_distance_or_a_path(self) -> None:
+        box = (380, 0, 390, 50)  # centre at 60.2%
+        self.assertEqual(zone_for_object("lamp", box, 640), "right")
+        self.assertEqual(zone_for_object("person", (270, 0, 280, 156), 640), "left")
+        with mock.patch.object(config, "PATH_HALF_WIDTH_M", None):
+            self.assertEqual(zone_for_object("person", (270, 0, 280, 156), 640), "centre")
 
 
 if __name__ == "__main__":

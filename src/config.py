@@ -80,8 +80,14 @@ NEAR_MIN_BOX_HEIGHT: Dict[str, Optional[float]] = {
 PERSIST_MIN_FRAMES = 3
 PERSIST_WINDOW_FRAMES = 5
 
-# ---------- Zones (detection.py) ----------
-# Fractions of the frame width where "left" ends and "right" begins.
+# ---------- Zones (zones.py) ----------
+# "centre" is this far to each side of straight ahead: the walking path. An object
+# further to the side is "left" or "right". Chosen with a simulation of a corridor 1.4 to
+# 2.1 m wide and a camera on glasses at 1.6 m; not checked on real photos yet.
+# None = use only the fixed zones below, as before.
+PATH_HALF_WIDTH_M: Optional[float] = 0.35
+# Fixed zones, used when the distance of an object cannot be estimated:
+# fractions of the frame width where "left" ends and "right" begins.
 # The box centre decides the zone; a box that covers the whole centre zone is
 # "centre", because it is in the way. The centre is 20% of the width: about
 # 0.8 m wide at 2 m and 1.2 m at 3 m. With equal thirds it was 2.1 m wide at
@@ -96,7 +102,10 @@ ZONE_RIGHT_START = 0.6
 # printed at the same size. Markers 20 and 30 at the lounge junction stay a
 # pair as long as neither is more than 1.5 times as far away as the other.
 MARKER_MAX_SIZE_RATIO = 1.5
-# Used only with --distance (distance.py).
+# A checkpoint is confirmed, and a branch chosen, only this close to the marker.
+# Otherwise "turn right here" could be said several metres before the junction.
+# This is 2 m plus a margin: our 2 m tests are worked out as 1.98 to 2.04 m.
+MARKER_CONFIRM_MAX_M = 2.1
 MARKER_SIZE_M = 0.15  # side of the printed black square; --marker-cm overrides it
 # Focal length as a fraction of the picture width: 924 / 1920. Worked out from
 # our 15 cm marker tests at 1080p: 139-141 px at 1 m, 68-70 px at 2 m, 45-47 px

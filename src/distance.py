@@ -1,4 +1,7 @@
-"""Rough distance rules for `python main.py --distance`. Rule-based, no machine learning.
+"""Rough distance rules. Rule-based, no machine learning.
+
+`python main.py --distance` says the distances. The marker distance is also always used
+to refuse a confirmation from too far away.
 
 One camera cannot measure depth directly. Both rules use the same idea: a thing
 of known size looks smaller when it is further away.
@@ -66,6 +69,19 @@ def marker_distance_m(size_ratio: float, marker_size_m: float) -> float:
     return config.MARKER_FOCAL_RATIO * marker_size_m / size_ratio
 
 
+def nearest_marker_m(checkpoint: dict[str, Any], size_ratios: dict[int, float], marker_size_m: float) -> Optional[float]:
+    """Return the distance to the nearest marker that a route event is about, or None."""
+    sizes = [size_ratios[i] for i in checkpoint["seen"] if i in size_ratios]
+    return marker_distance_m(max(sizes), marker_size_m) if sizes else None
+
+
+def mark_too_far(checkpoint: dict[str, Any], size_ratios: dict[int, float], marker_size_m: float) -> None:
+    """Set checkpoint["too_far"] when the marker can be used, but only from closer."""
+    metres = nearest_marker_m(checkpoint, size_ratios, marker_size_m)
+    checkpoint["too_far"] = (checkpoint["status"] in ("expected_visible", "choice_visible")
+                             and metres is not None and metres > config.MARKER_CONFIRM_MAX_M)
+
+
 class MarkerDistance:
     """Keeps the newest marker distance, so that speech uses it and not an old one.
 
@@ -82,10 +98,10 @@ class MarkerDistance:
 
     def update(self, checkpoint: dict[str, Any], size_ratios: dict[int, float]) -> None:
         """Add the distance of the nearest seen marker to a route event."""
-        sizes = [size_ratios[i] for i in checkpoint["seen"] if i in size_ratios]
-        if not sizes:
+        metres = nearest_marker_m(checkpoint, size_ratios, self._marker_size_m)
+        if metres is None:
             return
-        metres = checkpoint["distance_m"] = marker_distance_m(max(sizes), self._marker_size_m)
+        checkpoint["distance_m"] = metres
         cue = checkpoint.get("text")
         if cue:
             self._seen = (cue, metres, self._clock())

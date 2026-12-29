@@ -28,6 +28,7 @@ from ultralytics import YOLO
 from . import config
 from .capture import Frame
 from .detection_types import Detection  # noqa: F401  (re-exported for other modules)
+from .zones import zone_for_object
 
 
 def resize_to_width(image: np.ndarray, width: int) -> np.ndarray:
@@ -37,28 +38,6 @@ def resize_to_width(image: np.ndarray, width: int) -> np.ndarray:
         return image
     height = round(h * width / w)
     return cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
-
-
-def zone_for_box(
-    box_xyxy: tuple,
-    frame_width: int,
-    left_end: float = config.ZONE_LEFT_END,
-    right_start: float = config.ZONE_RIGHT_START,
-) -> str:
-    """Return "left", "centre" or "right" from the horizontal box centre.
-
-    A box that covers the whole centre zone is always "centre": it is in the way.
-    `left_end` and `right_start` are fractions of the frame width.
-    """
-    x1, _, x2, _ = box_xyxy
-    if x1 <= left_end * frame_width and x2 >= right_start * frame_width:
-        return "centre"
-    centre = (x1 + x2) / 2 / frame_width
-    if centre < left_end:
-        return "left"
-    if centre < right_start:
-        return "centre"
-    return "right"
 
 
 def resolve_device(device: str) -> str:
@@ -130,7 +109,7 @@ class Detector:
                     class_name=class_name,
                     confidence=round(confidence, 3),
                     box_xyxy=xyxy,
-                    zone=zone_for_box(xyxy, frame_width),
+                    zone=zone_for_object(class_name, xyxy, frame_width),
                 )
             )
         return detections

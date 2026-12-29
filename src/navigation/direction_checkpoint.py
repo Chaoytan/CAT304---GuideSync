@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from src import config
+from src.zones import zone_for_object
 
 DEFAULT_ROUTE_PATH = Path(__file__).resolve().parent / "routes" / "route.json"
 
@@ -45,13 +46,7 @@ def locate_objects(width: int, height: int, detections: Iterable[Mapping[str, An
         if x1 >= x2 or y1 >= y2:
             continue
 
-        centre = (x1 + x2) / 2
-        if centre < width / 3:
-            side = "left"
-        elif centre < 2 * width / 3:
-            side = "centre"
-        else:
-            side = "right"
+        side = zone_for_object(label, (x1, y1, x2, y2), width)
 
         objects.append({
             **item,

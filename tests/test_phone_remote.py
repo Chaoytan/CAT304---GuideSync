@@ -77,9 +77,10 @@ class ButtonTests(unittest.TestCase):
         self.addCleanup(self.voice.stop)
         self.route = LoungeRoute()
 
-    def press(self, button: str, seen=()) -> list[str]:
+    def press(self, button: str, seen=(), too_far=False) -> list[str]:
         """Show markers, press one button, and return what is newly spoken."""
         checkpoint = self.route.observe(seen)
+        checkpoint["too_far"] = too_far
         already = len(self.backend.spoken)
         self.phone._last = ("", 0.0)  # as if the wearer waited since the last press
         self.phone.press(button)
@@ -102,6 +103,14 @@ class ButtonTests(unittest.TestCase):
             self.assertEqual(self.press("confirm", seen),
                              ["Cannot confirm yet. The checkpoint marker is not in view."])
         self.assertEqual(self.route.state, "entrance")
+
+    def test_far_marker_cannot_be_used(self) -> None:
+        answer = ["Move closer. The marker is too far away."]
+        self.assertEqual(self.press("confirm", [10], too_far=True), answer)
+        self.assertEqual(self.route.state, "entrance")
+        self.assertEqual(self.press("confirm", [10]), [self.route.cues["entrance_confirmed"]])
+        self.assertEqual(self.press("left", [20, 30], too_far=True), answer)
+        self.assertEqual(self.route.state, "choice")
 
     def test_repeat_gives_the_instruction_not_the_feedback(self) -> None:
         self.press("confirm", [10])

@@ -23,6 +23,8 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
+from src.zones import zone_for_box, zone_for_object
+
 from .message import (
     KIND_OBJECT,
     KIND_ROUTE,
@@ -303,7 +305,8 @@ def _width_of(d: Mapping, opts: AdapterOptions) -> Optional[float]:
     return float(w) if w else None
 
 
-def _position_from_box(box: Any, width: Optional[float], fmt: str = "xyxy") -> Optional[str]:
+def _position_from_box(box: Any, width: Optional[float], fmt: str = "xyxy",
+                       label: str = "") -> Optional[str]:
     if box is None:
         return None
     try:
@@ -311,18 +314,13 @@ def _position_from_box(box: Any, width: Optional[float], fmt: str = "xyxy") -> O
     except (TypeError, ValueError):
         return None
     x2 = a if fmt == "xyxy" else x1 + a
-    centre = (x1 + x2) / 2.0
     if width is None:
         if max(abs(x1), abs(x2)) <= 1.0:   # looks normalised 0..1
-            width = 1.0
+            return zone_for_box((x1, y1, x2, b), 1.0)  # no pixels, so no distance either
         else:
             return None
-    ratio = centre / width
-    if ratio < 1 / 3:
-        return "left"
-    if ratio > 2 / 3:
-        return "right"
-    return "centre"
+    y2 = b if fmt == "xyxy" else y1 + b
+    return zone_for_object(label, (x1, y1, x2, y2), width)
 
 
 def _valid_zone(value: Any) -> Optional[str]:
@@ -351,7 +349,7 @@ def _detection_from_mapping(d: Mapping, opts: AdapterOptions) -> Optional[_Detec
     pos = _valid_zone(_first(d, _ZONE_KEYS))
     if pos is None:
         pos = _position_from_box(_first(d, _BOX_KEYS), _width_of(d, opts),
-                                 str(d.get("bbox_format", "xyxy")).lower())
+                                 str(d.get("bbox_format", "xyxy")).lower(), label=str(label))
     return _Detection(label=label, confidence=conf_f, position=pos,
                       timestamp=_to_float(d.get("timestamp")),
                       distance=opts.distance(label, _first(d, _BOX_KEYS)) if opts.distance else None)
@@ -381,7 +379,7 @@ def _collect_ultralytics(res: Any, opts: AdapterOptions, out: List[Any]) -> None
         label = names[int(c)]
         if not _passes(label, float(cf), opts):
             continue
-        out.append(_Detection(label, float(cf), _position_from_box(box, width)))
+        out.append(_Detection(label, float(cf), _position_from_box(box, width, label=label)))
 
 
 def _collect_object(raw: Any, opts: AdapterOptions, out: List[Any]) -> None:
@@ -404,7 +402,7 @@ def _collect_object(raw: Any, opts: AdapterOptions, out: List[Any]) -> None:
             pos = next((z for z in (_valid_zone(getattr(raw, k, None)) for k in _ZONE_KEYS)
                         if z is not None), None)
             if pos is None:
-                pos = _position_from_box(box, float(width) if width else None)
+                pos = _position_from_box(box, float(width) if width else None, label=str(label))
             out.append(_Detection(str(label), conf_f, pos,
                                   timestamp=_to_float(getattr(raw, "timestamp", None)),
                                   distance=opts.distance(str(label), box) if opts.distance else None))

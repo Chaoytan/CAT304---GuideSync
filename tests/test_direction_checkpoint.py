@@ -9,7 +9,7 @@ from src.navigation.lounge import LoungeRoute
 
 class TestDirectionCheckpoint(unittest.TestCase):
     def test_positions_and_boundaries(self):
-        for x, side in [(30, "left"), (100, "centre"), (190, "centre"), (200, "right")]:
+        for x, side in [(30, "left"), (132, "left"), (134, "centre"), (166, "centre"), (168, "right")]:
             result = locate_objects(300, 100, [{"label": "chair", "bbox": [x - 5, 0, x + 5, 50]}])
             self.assertEqual(result[0]["position"], side)
 

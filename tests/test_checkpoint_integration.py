@@ -46,7 +46,7 @@ class TestCheckpointIntegration(unittest.TestCase):
             self.assertEqual(event["checkpoint"]["status"], "expected_visible")
 
     def test_explicit_size_and_legacy_input(self):
-        box = (500, 100, 600, 300)
+        box = (540, 100, 640, 300)
         actual = self.run_frame(Detection(box_xyxy=box), detector_size=(1280, 720))
         self.assertEqual(actual["objects"][0]["position"], "centre")
         legacy = self.run_frame({"label": "chair", "bbox": box})

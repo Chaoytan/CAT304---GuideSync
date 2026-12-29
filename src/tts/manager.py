@@ -40,6 +40,7 @@ from .message import (
 class SpeechConfig:
     cooldown_s: float = 5.0                      # same key not repeated inside this window
     max_queue: int = 5                           # bounded pending set
+    centre_skips_cooldown: bool = True           # an object that moves into the centre is said at once
     suppression: bool = True                     # False = "baseline": speak every detection
     default_ttl_s: float = 10.0
     ttl_by_kind: Dict[str, float] = field(default_factory=lambda: {
@@ -85,6 +86,7 @@ class SpeechManager:
         self._pending: List[Message] = []
         self._current: Optional[Message] = None
         self._last_spoken_end: Dict[str, float] = {}
+        self._last_position: Dict[str, str] = {}     # object key -> zone(s) said last, e.g. "left"
         self._last_spoken_msg: Optional[Message] = None
         self._latest_started: Optional[Message] = None
         self._recent: Deque[Tuple[str, str]] = deque(maxlen=8)   # (time of day, text), oldest first
@@ -185,8 +187,7 @@ class SpeechManager:
             self._log_event("submitted", msg)
 
             if cfg.suppression and not msg.bypass_cooldown:
-                last = self._last_spoken_end.get(key)
-                if last is not None and now - last < cfg.cooldown_s:
+                if self._cooling_down_locked(msg, now):
                     return self._reject(msg, "cooldown", log_submit=False)
                 if self._current is not None and self._current.effective_key == key:
                     return self._reject(msg, "duplicate_active", log_submit=False)
@@ -462,12 +463,26 @@ class SpeechManager:
             best = max(cands, key=lambda m: (m.priority, m.kind == KIND_ROUTE, -m.seq))
             self._pending.remove(best)
             if self.config.suppression and not best.bypass_cooldown:
-                last = self._last_spoken_end.get(best.effective_key)
-                if last is not None and now - last < self.config.cooldown_s:
+                if self._cooling_down_locked(best, now):
                     self._log_event("dropped", best, reason="cooldown")
                     continue
             return best
         return None
+
+    def _cooling_down_locked(self, msg: Message, now: float) -> bool:
+        """Return True if this was said too recently to say again.
+
+        An object that was last said to be at the side and is now in the centre
+        is in the way, so the wearer must hear it at once.
+        """
+        last = self._last_spoken_end.get(msg.effective_key)
+        if last is None or now - last >= self.config.cooldown_s:
+            return False
+        if self.config.centre_skips_cooldown and msg.kind == KIND_OBJECT:
+            before = self._last_position.get(msg.effective_key)
+            if before and "centre" not in before and "centre" in (msg.meta.get("position") or ""):
+                return False
+        return True
 
     def _run(self) -> None:
         while True:
@@ -504,6 +519,7 @@ class SpeechManager:
                 self._current = None
                 if outcome == "spoken":
                     self._last_spoken_end[msg.effective_key] = end
+                    self._last_position[msg.effective_key] = msg.meta.get("position") or ""
                     if msg.meta.get("repeatable", True):  # "Confirmed." must not replace the route cue
                         self._last_spoken_msg = msg
                     if msg.meta.get("user_request") != "summary":

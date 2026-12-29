@@ -2,10 +2,11 @@
 
 Provides ``VoiceGuidance`` backed by ``SpeechManager`` (priority queue,
 cooldown suppression, object staleness filtering, repeat/summary requests, and
-interruptible pyttsx3 speech).
+interruptible pyttsx3 speech). Speech results can be written to a CSV while running.
 """
 from __future__ import annotations
 
+import csv
 import math
 import time
 from typing import Any, Callable
@@ -67,6 +68,35 @@ class _BackendEngine(SpeechEngine):
         return not self.interrupted
 
 
+class SpeechLog:
+    """Writes each speech result to a CSV as it happens, so a long run or a crash loses nothing.
+
+    Messages held back by the cooldown, muting or a newer copy are left out:
+    that happens on almost every frame.
+    """
+
+    COLUMNS = ("time", "event", "reason", "kind", "priority", "latency_s", "text")
+    _EVERY_FRAME = {"cooldown", "duplicate_active", "replaced", "paused"}
+
+    def __init__(self, path: str) -> None:
+        self._file = open(path, "w", newline="", encoding="utf-8", buffering=1)  # written line by line
+        self._rows = csv.writer(self._file)
+        self._rows.writerow(self.COLUMNS)
+
+    def write(self, entry: dict[str, Any]) -> None:
+        """Receive one event from ``SpeechManager``."""
+        if entry["event"] == "submitted" or (entry["event"] == "dropped" and entry["reason"] in self._EVERY_FRAME):
+            return
+        latency = entry.get("latency_s")
+        self._rows.writerow([
+            f"{time.time():.3f}", entry["event"], entry["reason"], entry.get("kind", ""), entry.get("priority", ""),
+            "" if latency is None else f"{latency:.3f}", entry.get("text", ""),
+        ])
+
+    def close(self) -> None:
+        self._file.close()
+
+
 class VoiceGuidance:
     """Thread-safe voice output controller integrating ``SpeechManager``."""
 
@@ -76,6 +106,7 @@ class VoiceGuidance:
         min_gap: float | None = None,
         speech_config: SpeechConfig | None = None,
         say_distance: bool = False,
+        log_path: str | None = None,
     ) -> None:
         self._backend_factory = backend_factory
         self._min_gap = config.MIN_GAP_BETWEEN_SPEECH_S if min_gap is None else min_gap
@@ -96,6 +127,9 @@ class VoiceGuidance:
         self._summary: Message | None = None  # shown in the pop-up; None = closed
         self._summary_until = 0.0
         self._muted_notice: Message | None = None
+        self._log_path = log_path
+        self._log: SpeechLog | None = None
+        self._no_audio = False  # True when speech is only printed because the voice did not start
 
     def _build_engine(self) -> SpeechEngine:
         if self._backend_factory is not None:
@@ -106,6 +140,7 @@ class VoiceGuidance:
             return eng
         except Exception as exc:  # missing package, no audio device, ...
             print(f"[voice] pyttsx3 unavailable ({exc}); printing instead")
+            self._no_audio = True
             return ConsoleEngine()
 
     @property
@@ -119,7 +154,10 @@ class VoiceGuidance:
     # --- lifecycle ----------------------------------------------------------
     def start(self) -> "VoiceGuidance":
         if self._manager is None:
-            self._manager = SpeechManager(self._build_engine(), self._speech_config)
+            if self._log_path is not None:
+                self._log = SpeechLog(self._log_path)
+            self._manager = SpeechManager(self._build_engine(), self._speech_config,
+                                          on_event=self._log.write if self._log is not None else None)
             if self._muted:
                 self._manager.pause()
         return self
@@ -128,6 +166,9 @@ class VoiceGuidance:
         if self._manager is not None:
             self._manager.close()
             self._manager = None
+        if self._log is not None:
+            self._log.close()
+            self._log = self._log_path = None  # starting again must not overwrite this file
 
     def __enter__(self) -> "VoiceGuidance":
         return self.start()
@@ -153,6 +194,11 @@ class VoiceGuidance:
     @property
     def muted(self) -> bool:
         return self._manager.paused if self._manager is not None else self._muted
+
+    @property
+    def failed(self) -> bool:
+        """True while the wearer hears nothing: the voice did not start, or the last sentence failed."""
+        return self._no_audio or (self._manager is not None and self._manager.engine_failures > 0)
 
     # --- speaking -----------------------------------------------------------
     def speak(self, decision: Any, **kwargs: Any) -> None:

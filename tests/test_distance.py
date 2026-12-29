@@ -7,7 +7,7 @@ import numpy as np
 
 from src import config
 from src.detection_types import Detection
-from src.distance import MarkerDistance, marker_distance_m, metres_phrase, object_distance
+from src.distance import MarkerDistance, mark_too_far, marker_distance_m, metres_phrase, object_distance
 from src.navigation.direction_checkpoint import MarkerReader
 from src.navigation.lounge import LoungeRoute
 from src.tts import KIND_OBJECT, FakeEngine, Message, Priority, SpeechConfig, SpeechManager
@@ -184,6 +184,23 @@ class MarkerBeforeObjectTests(unittest.TestCase):
         warning = {"type": "system", "event": "camera_lost"}
         outcomes = [event for event, _ in self.spoken_after(warning, LoungeRoute().observe([10]))]
         self.assertEqual(outcomes, ["spoken", "spoken"])
+
+
+class TooFarTests(unittest.TestCase):
+    def check(self, status, metres, seen=(10,)):
+        event = {"status": status, "seen": list(seen)}
+        ratio = config.MARKER_FOCAL_RATIO * 0.15 / metres
+        mark_too_far(event, {i: ratio for i in seen}, 0.15)
+        return event["too_far"]
+
+    def test_confirming_needs_about_two_metres(self):
+        for metres, too_far in ((1, False), (2.04, False), (2.5, True), (10, True)):
+            self.assertIs(self.check("expected_visible", metres), too_far, metres)
+            self.assertIs(self.check("choice_visible", metres, (20, 30)), too_far, metres)
+
+    def test_other_events_are_never_too_far(self):
+        self.assertIs(self.check("out_of_order", 10), False)
+        self.assertIs(self.check("not_visible", 10, ()), False)
 
 
 if __name__ == "__main__":
