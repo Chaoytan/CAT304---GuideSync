@@ -14,13 +14,14 @@ Examples:
 Keys in the preview window (debug view for the team; wearer hears speech only):
     q = quit, m = mute/unmute voice, v = repeat last, s = scene summary (again to close),
     a = session analysis (again to close), f = full screen on/off
-    (with --route): c = confirm checkpoint, l/r = branch choice, x = reset route
+    (with --route): c = confirm checkpoint, l/e/r = left/centre/right at a junction, x = reset route
 """
 from __future__ import annotations
 
 import argparse
 import csv
 import os
+import sqlite3
 import threading
 import time
 from datetime import datetime
@@ -39,6 +40,7 @@ from src.navigation.direction_checkpoint import MarkerReader, Route
 from src.navigation.lounge import LoungeRoute
 from src.obstacle_analyzer import prioritize
 from src.phone_remote import PhoneRemote
+from src.route_store import BUILT_IN, DICTIONARY, RouteStore
 from src.session_store import NO_SESSION, SessionStore
 from src.tts import KIND_SYSTEM
 from src.voice_guidance import PrintBackend, VoiceGuidance
@@ -158,11 +160,12 @@ class _FpsMeter:
 
 WINDOW_NAME = "GuideSync"
 PHONE_WINDOW_NAME = "Scan with the phone"
+CENTRE_TAP_S = 5.0  # a second tap within this time chooses the centre path at a junction
 PHONE_KEYS = {"confirm": "c", "left": "l", "right": "r", "repeat": "v", "mute": "m"}
 IDLE_REDRAW_S = 0.1  # redraw this often while waiting for a new frame
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="GuideSync navigation assistant")
     p.add_argument("--source", default=None, help="camera index, IP stream URL, or video path")
     p.add_argument("--fake", action="store_true", help="use FakeDetector demo scenario instead of camera/YOLO")
@@ -173,8 +176,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument(
         "--route",
         default="none",
-        choices=("none", "basic", "lounge"),
-        help="enable Module 2 ArUco checkpoint route guidance",
+        help="ArUco checkpoint route: none, basic, lounge, or the name of a route made in app.py",
     )
     p.add_argument("--distance", action="store_true",
                    help="say the approximate distance to markers, and a rough estimate for objects")
@@ -182,21 +184,32 @@ def parse_args() -> argparse.Namespace:
                    help="measured side of the printed black square, in cm (default: %(default)g)")
     p.add_argument("--phone", action="store_true", help="let a phone on the same Wi-Fi press the main buttons")
     p.add_argument("--tester", default="", help="code of the person testing, e.g. P1, saved with the results (not a name)")
-    args = p.parse_args()
+    args = p.parse_args(argv)
     if args.fake and (args.distance or args.phone):
         p.error("--distance and --phone need the camera, so they cannot be used with --fake")
+    try:
+        if args.route not in BUILT_IN and args.route not in RouteStore().routes():
+            p.error(f"there is no route called {args.route!r}")
+    except sqlite3.Error as exc:
+        p.error(f"the saved routes cannot be read: {exc}")
     if args.marker_cm <= 0:
         p.error("--marker-cm must be more than 0")
     return args
 
 
-def _init_route(route_mode: str):
-    if route_mode == "lounge":
-        route = LoungeRoute()
-        return route, MarkerReader(route.dictionary_name)
-    if route_mode == "basic":
-        return Route(), MarkerReader()
-    return None, None
+def _init_route(route: str):
+    """Return the chosen route, its marker reader, and the mode that decides which keys and buttons it has."""
+    if route == "none":
+        return None, None, "none"
+    try:
+        store = RouteStore()
+        chosen, mode = store.guidance(route), store.mode(route)
+    except sqlite3.Error as exc:
+        if route not in BUILT_IN:
+            raise
+        print(f"The saved routes cannot be read, so the original {route} route is used: {exc}")
+        chosen, mode = LoungeRoute() if route == "lounge" else Route(), route
+    return chosen, MarkerReader() if isinstance(chosen, Route) else MarkerReader(DICTIONARY), mode
 
 
 def _warm_up(source_cam, detector: Detector, timeout_s: float = 10.0) -> Frame:
@@ -236,7 +249,8 @@ def _handle_key(key: int, voice: VoiceGuidance, route, checkpoint: dict | None, 
             route.reset()
             session.event("route_reset")
             return True, None
-        wants_progress = key == ord("c") or (route_mode == "lounge" and key in (ord("l"), ord("r")))
+        choice_keys = {ord(letter): side for side, letter in dashboard.CHOICE_KEYS.items()}
+        wants_progress = key == ord("c") or (route_mode == "lounge" and key in choice_keys)
         if wants_progress and voice.muted:
             voice.say_muted()  # the route must not move on without the wearer hearing the instruction
         elif wants_progress and checkpoint is not None and checkpoint.get("too_far"):
@@ -246,12 +260,13 @@ def _handle_key(key: int, voice: VoiceGuidance, route, checkpoint: dict | None, 
                 voice.answer_route(route.confirmation)  # the instruction for this checkpoint
                 session.checkpoint(_stop_name(route, route.confirmation["name"]), route.progress())
                 return True, None  # its cue is used up; wait for the next camera frame
-        elif route_mode == "lounge" and key in (ord("l"), ord("r")):
-            selection = route.choose("left" if key == ord("l") else "right")
+        elif route_mode == "lounge" and key in choice_keys:
+            selection = route.choose(choice_keys[key])
             if selection:
                 voice.answer_route(selection)
-                session.checkpoint(_stop_name(route, "choice"), route.progress(),
-                                   choice=selection["name"], wrong_turn=route.state == "dead_end")
+                wrong_turn = selection["wrong_turn"] if "wrong_turn" in selection else route.state == "dead_end"
+                session.checkpoint(selection.get("stop") or _stop_name(route, "choice"), route.progress(),
+                                   choice=selection["name"], wrong_turn=wrong_turn)
                 return True, selection
     return True, checkpoint
 
@@ -279,7 +294,16 @@ def _handle_phone(phone: PhoneRemote, voice: VoiceGuidance, route, checkpoint: d
             continue
         before = route.progress() if route is not None else None
         status = checkpoint.get("status") if checkpoint else None
-        _, updated = _handle_key(ord(PHONE_KEYS[button]), voice, route, checkpoint, route_mode, session)
+        letter = PHONE_KEYS[button]
+        if button == "confirm" and status == "choice_visible" and "centre" in dashboard.choices(checkpoint):
+            # The phone has no centre button. Two taps, so that a tap out of habit does not choose a path.
+            now = time.monotonic()
+            if route.centre_tap_at is None or now - route.centre_tap_at > CENTRE_TAP_S:
+                route.centre_tap_at = now
+                voice.feedback("Tap again for centre.")
+                continue
+            letter = dashboard.CHOICE_KEYS["centre"]
+        _, updated = _handle_key(ord(letter), voice, route, checkpoint, route_mode, session)
         if button == "mute":
             voice.feedback("Voice muted." if voice.muted else "Voice on.")
         elif button == "confirm":
@@ -292,13 +316,15 @@ def _handle_phone(phone: PhoneRemote, voice: VoiceGuidance, route, checkpoint: d
             else:
                 voice.feedback("Cannot confirm yet. The checkpoint marker is not in view.")
         elif button in ("left", "right"):
-            if updated is checkpoint:
+            if updated is checkpoint and status == "choice_visible":
+                voice.feedback(f"There is no {button} path here.")
+            elif updated is checkpoint:
                 voice.feedback("Cannot choose now. The junction markers are not in view.")
         checkpoint = updated
     return checkpoint
 
 
-def _start_phone(route_mode: str, show_qr: bool) -> PhoneRemote | None:
+def _start_phone(route_mode: str, screen) -> PhoneRemote | None:
     """Start the phone page and show its address; the program still works without it."""
     try:
         phone = PhoneRemote(route_mode).start()
@@ -306,10 +332,9 @@ def _start_phone(route_mode: str, show_qr: bool) -> PhoneRemote | None:
         print(f"Phone remote not started (port {config.PHONE_PORT}): {exc}")
         return None
     print(f"Phone remote: open {phone.url} on a phone on the same Wi-Fi.")
-    print("  Tap = confirm, swipe left/right = choose, up = repeat, down = mute. For a screen reader add /buttons.")
-    if show_qr:
-        cv2.imshow(PHONE_WINDOW_NAME, phone.qr_picture())
-        cv2.setWindowProperty(PHONE_WINDOW_NAME, cv2.WND_PROP_TOPMOST, 1)
+    print("  Tap = confirm, swipe left/right = choose, tap twice = centre, up = repeat, down = mute. For a screen reader add /buttons.")
+    if screen is not None:
+        screen.show_phone(phone)
     return phone
 
 
@@ -328,7 +353,7 @@ def _start_session(args: argparse.Namespace, route) -> SessionStore:
         source="fake" if args.fake else "video" if is_file else "live",
         tester=args.tester,
         checkpoints_total=len(route.progress()) if route is not None else 0,
-        settings={**config.snapshot(), "options": options},
+        settings={**config.snapshot(), "options": options, "route_steps": getattr(route, "steps", None)},
     )
 
 
@@ -338,13 +363,11 @@ def _describe(detection, say_distance: bool) -> str:
     return f"{detection.class_name} ({detection.zone}{', ' + distance[1] if distance else ''})"
 
 
-def _show(frame: Frame, accepted, fps: float, latency_ms: float, voice: VoiceGuidance, checkpoint, status: str, route, route_mode: str,
-          say_distance: bool = False, session: SessionStore = NO_SESSION) -> int:
-    """Draw the team debug window and return the pressed key code."""
+def view_state(fps: float, latency_ms: float, voice: VoiceGuidance, checkpoint, status: str, route, route_mode: str,
+               say_distance: bool = False, session: SessionStore = NO_SESSION) -> dict:
+    """Return everything the operator sees besides the camera picture and the boxes."""
     message, speaking = voice.manager.latest_speech
-    view = dashboard.draw(
-        frame.image,
-        accepted,
+    return dict(
         fps=fps,
         latency_ms=latency_ms,
         muted=voice.muted,
@@ -361,8 +384,30 @@ def _show(frame: Frame, accepted, fps: float, latency_ms: float, voice: VoiceGui
         analysis=(session.analysis() or ()) if session.analysis_open else None,
         not_saved=session.failed,
     )
-    dashboard.show(WINDOW_NAME, view)
-    return cv2.waitKey(1) & 0xFF
+
+
+class OpenCvScreen:
+    """The simple window of main.py. app.py gives run() another screen with the same methods."""
+
+    def open(self) -> None:
+        dashboard.open_window(WINDOW_NAME)
+
+    def show_phone(self, phone: PhoneRemote) -> None:
+        """Show the phone address as a QR code."""
+        cv2.imshow(PHONE_WINDOW_NAME, phone.qr_picture())
+        cv2.setWindowProperty(PHONE_WINDOW_NAME, cv2.WND_PROP_TOPMOST, 1)
+
+    def show(self, frame: Frame, accepted, voice: VoiceGuidance, session: SessionStore, state: dict) -> int:
+        """Show one frame; return the pressed key, or 255."""
+        dashboard.show(WINDOW_NAME, dashboard.draw(frame.image, accepted, **state))
+        return self.poll()
+
+    def poll(self) -> int:
+        """Return the pressed key, or 255, without drawing."""
+        return cv2.waitKey(1) & 0xFF
+
+    def close(self) -> None:
+        cv2.destroyAllWindows()
 
 
 def handle_camera_status(
@@ -442,9 +487,17 @@ def run_tick_stream(
 
 def main() -> None:
     args = parse_args()
-    route, reader = _init_route(args.route)
+    run(args, None if args.no_ui else OpenCvScreen())
+
+
+def run(args: argparse.Namespace, screen) -> int:
+    """Guide until the operator quits or the video ends; return the session number (0 = not saved).
+
+    `screen` shows the frames and returns the pressed keys, like OpenCvScreen; None = no window.
+    """
+    route, reader, mode = _init_route(args.route)
     marker_distance = MarkerDistance(args.marker_cm / 100)
-    auto_confirm = AutoConfirm()
+    auto_confirm = AutoConfirm(config.AUTO_CONFIRM_S)
     persistence = PersistenceFilter()
 
     os.makedirs(config.LOG_DIR, exist_ok=True)
@@ -466,7 +519,7 @@ def main() -> None:
                 fake = FakeDetector(DEMO_SCENARIO, DEMO_LENGTH_S)
                 run_tick_stream(fake.run(realtime=not args.fast), voice, persistence, fast=args.fast, log=log)
                 voice.manager.wait_until_idle(5.0)
-                return
+                return session.id
 
             detector = Detector(device=args.device)
             cam = _SourceCapture(args.source) if args.source is not None else Camera(camera_index_from_env())
@@ -478,10 +531,10 @@ def main() -> None:
             last_frame, last_shown = None, 0.0
             last_accepted = []
             last_checkpoint = None
-            if not args.no_ui:
-                dashboard.open_window(WINDOW_NAME)
+            if screen is not None:
+                screen.open()
             if args.phone:
-                phone = _start_phone(args.route, show_qr=not args.no_ui)
+                phone = _start_phone(mode, screen)
             print("Running. Press q in the window (or Ctrl+C) to stop.")
             while True:
                 frame = cam.get_latest()
@@ -501,16 +554,17 @@ def main() -> None:
                     auto_confirm.reset()
                     marker_distance.reset()  # camera lost or route reset: say the full cue again
                 if phone is not None:
-                    last_checkpoint = _handle_phone(phone, voice, route, last_checkpoint, args.route, session)
+                    last_checkpoint = _handle_phone(phone, voice, route, last_checkpoint, mode, session)
 
                 if status != "ok" or frame is None or frame.frame_id == last_id:
-                    if not args.no_ui and last_frame is not None:
+                    if screen is not None and last_frame is not None:
                         if time.monotonic() - last_shown >= IDLE_REDRAW_S:
-                            key = _show(last_frame, last_accepted, speed.fps, latency_ms, voice, last_checkpoint, status, route, args.route, args.distance, session)
+                            key = screen.show(last_frame, last_accepted, voice, session, view_state(
+                                speed.fps, latency_ms, voice, last_checkpoint, status, route, mode, args.distance, session))
                             last_shown = time.monotonic()
                         else:
-                            key = cv2.waitKey(1) & 0xFF
-                        keep_running, last_checkpoint = _handle_key(key, voice, route, last_checkpoint, args.route, session)
+                            key = screen.poll()
+                        keep_running, last_checkpoint = _handle_key(key, voice, route, last_checkpoint, mode, session)
                         if not keep_running:
                             break
                     time.sleep(0.02 if status != "ok" else 0.005)
@@ -526,7 +580,7 @@ def main() -> None:
                 if checkpoint and args.distance:
                     marker_distance.update(checkpoint, reader.size_ratios)
                 if auto_confirm.update(checkpoint, voice.muted, time.monotonic()):
-                    _handle_key(ord("c"), voice, route, checkpoint, args.route, session)
+                    _handle_key(ord("c"), voice, route, checkpoint, mode, session)
                     checkpoint = route.confirmation  # already being spoken; shown and logged for this frame
                 elif checkpoint and checkpoint.get("text") and not auto_confirm.counting:
                     # While counting, the instruction follows within a second, so the cue is left out.
@@ -556,10 +610,11 @@ def main() -> None:
                     checkpoint["status"] if checkpoint else "",
                 ])
 
-                if not args.no_ui:
-                    key = _show(frame, accepted, speed.fps, latency_ms, voice, checkpoint, status, route, args.route, args.distance, session)
+                if screen is not None:
+                    key = screen.show(frame, accepted, voice, session, view_state(
+                        speed.fps, latency_ms, voice, checkpoint, status, route, mode, args.distance, session))
                     last_shown = time.monotonic()
-                    keep_running, last_checkpoint = _handle_key(key, voice, route, checkpoint, args.route, session)
+                    keep_running, last_checkpoint = _handle_key(key, voice, route, checkpoint, mode, session)
                     if not keep_running:
                         break
     except KeyboardInterrupt:
@@ -574,8 +629,10 @@ def main() -> None:
             cam.stop()
         voice.stop()
         session.close()  # after the voice, whose last results are saved too
-        cv2.destroyAllWindows()
+        if screen is not None:
+            screen.close()
         print(f"Logs saved to {log_path} and {speech_log_path}")
+    return session.id
 
 
 if __name__ == "__main__":

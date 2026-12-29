@@ -10,7 +10,9 @@ Times called `at_s` are seconds since the session started.
 """
 from __future__ import annotations
 
+import csv
 import json
+import os
 import queue
 import sqlite3
 import statistics
@@ -18,6 +20,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 SCHEMA = """
@@ -25,7 +28,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     id INTEGER PRIMARY KEY,
     started_at TEXT NOT NULL,          -- local date and time
     duration_s REAL NOT NULL DEFAULT 0,
-    route TEXT NOT NULL,               -- none / basic / lounge
+    route TEXT NOT NULL,               -- none / basic / lounge, or the name of a saved route
     source TEXT NOT NULL,              -- live / video / fake
     tester TEXT NOT NULL DEFAULT '',   -- a code such as P1, never a name
     checkpoints_total INTEGER NOT NULL DEFAULT 0,
@@ -41,7 +44,7 @@ CREATE TABLE IF NOT EXISTS checkpoints (
     at_s REAL NOT NULL,
     name TEXT NOT NULL,
     leg_s REAL,                        -- time since the checkpoint before; empty for the first
-    choice TEXT NOT NULL DEFAULT '',   -- left / right at a junction
+    choice TEXT NOT NULL DEFAULT '',   -- left / centre / right at a junction
     wrong_turn INTEGER NOT NULL DEFAULT 0,
     done INTEGER NOT NULL,             -- checkpoints done after this one
     total INTEGER NOT NULL
@@ -59,7 +62,7 @@ CREATE TABLE IF NOT EXISTS speech (
 CREATE TABLE IF NOT EXISTS events (
     session_id INTEGER NOT NULL REFERENCES sessions(id),
     at_s REAL NOT NULL,
-    event TEXT NOT NULL                -- camera_lost / camera_restored / muted / unmuted / route_reset / too_far
+    event TEXT NOT NULL                -- camera_lost / camera_restored / muted / unmuted / route_reset / too_far / centre_width 0.8
 );
 CREATE INDEX IF NOT EXISTS checkpoints_session ON checkpoints(session_id);
 CREATE INDEX IF NOT EXISTS speech_session ON speech(session_id);
@@ -178,6 +181,40 @@ def compare(sessions: list[Analysis]) -> History:
         fps=mean([a.fps for a in sessions]),
         detection_ms=mean([a.detection_ms for a in sessions]),
     )
+
+
+def open_results(path: str) -> sqlite3.Connection:
+    """Open the results read-only, so that looking at them can never change them."""
+    return sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
+
+
+def find_sessions(db: sqlite3.Connection, everything: bool, tester: str | None) -> list[Analysis]:
+    """Return the chosen sessions, newest first."""
+    ids = db.execute("SELECT id FROM sessions WHERE (? OR source = 'live') AND (? IS NULL OR tester = ?) ORDER BY id DESC",
+                     (everything, tester, tester)).fetchall()
+    return [analyse(db, i) for (i,) in ids]
+
+
+def export_csv(db: sqlite3.Connection, sessions: list[Analysis], folder: str) -> list[str]:
+    """Write one CSV with the results of each session, and one for each table; return the paths."""
+    os.makedirs(folder, exist_ok=True)
+    paths = []
+
+    def write(name: str, columns: list[str], rows) -> None:
+        path = os.path.join(folder, f"{name}.csv")
+        with open(path, "w", newline="", encoding="utf-8-sig") as file:  # -sig, so that Excel reads it correctly
+            out = csv.writer(file)
+            out.writerow(columns)
+            out.writerows(rows)
+        paths.append(path)
+
+    columns = [name for name in Analysis.__dataclass_fields__ if name not in ("legs", "announced")]
+    write("sessions", columns, [[getattr(a, name) for name in columns] for a in sessions])
+    chosen = {a.id for a in sessions}
+    for table in ("checkpoints", "speech", "events"):
+        cursor = db.execute(f"SELECT * FROM {table} ORDER BY rowid")
+        write(table, [c[0] for c in cursor.description], [row for row in cursor if row[0] in chosen])
+    return paths
 
 
 class SessionStore:

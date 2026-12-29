@@ -9,6 +9,7 @@ import cv2
 
 import main
 from src.navigation.lounge import LoungeRoute
+from src.navigation.step_route import Step, StepRoute
 from src.phone_remote import PhoneRemote
 from src.tts import FakeEngine
 from src.voice_guidance import PrintBackend, VoiceGuidance
@@ -87,6 +88,20 @@ class ButtonTests(unittest.TestCase):
         self.checkpoint = main._handle_phone(self.phone, self.voice, self.route, checkpoint, "lounge")
         self.assertTrue(self.voice.manager.wait_until_idle(2))
         return self.backend.spoken[already:]
+
+    def test_a_junction_with_a_centre_path(self) -> None:
+        self.route = StepRoute([Step("Start", "", (20, 30), "Choose.", None), Step("Ahead", "centre", (), None, "Go on."),
+                                Step("Right", "right", (), None, "Go right."), Step("End", "", (60,), "End.", None)])
+        self.assertEqual(self.press("left", [20, 30]), ["There is no left path here."])
+        self.assertEqual(self.press("confirm", [20, 30]), ["Tap again for centre."])
+        self.assertEqual(self.press("right", [20, 30]), ["Go right."])  # a swipe still works after one tap
+        self.route.reset()
+        self.assertEqual(self.press("confirm", [20, 30]), ["Tap again for centre."])
+        self.route.centre_tap_at -= main.CENTRE_TAP_S + 1
+        self.assertEqual(self.press("confirm", [20, 30]), ["Tap again for centre."])  # the first tap was too long ago
+        self.assertEqual(self.press("confirm", [20]), ["Cannot confirm yet. The checkpoint marker is not in view."])
+        self.assertEqual(self.press("confirm", [20, 30]), ["Go on."])
+        self.assertEqual(self.route.progress()[-1], ("End", "current"))
 
     def test_whole_right_branch_by_phone(self) -> None:
         self.assertEqual(self.press("confirm", [10]), [self.route.cues["entrance_confirmed"]])

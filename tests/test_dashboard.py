@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 
 from src import dashboard
-from src.dashboard import _overlaps, _place_label, _route_hint, _text_width, _visible_steps, _wrap, draw, keys_for_route
+from src.dashboard import _overlaps, _place_label, route_hint, _text_width, visible_steps, _wrap, draw, keys_for_route
 from src.detection_types import Detection
 from src.navigation.direction_checkpoint import Route
 from src.navigation.lounge import LoungeRoute
@@ -147,10 +147,10 @@ class TestPanel(unittest.TestCase):
 
     def test_only_steps_around_the_current_one_are_listed(self):
         steps = [(str(i), "done" if i < 8 else "current" if i == 8 else "todo") for i in range(12)]
-        shown = _visible_steps(steps)
+        shown = visible_steps(steps)
         self.assertEqual(len(shown), dashboard.MAX_ROUTE_ROWS)
         self.assertIn(("8", "current"), shown)
-        self.assertEqual(_visible_steps(steps[:3]), steps[:3])
+        self.assertEqual(visible_steps(steps[:3]), steps[:3])
 
     def test_wrapped_text_fits(self):
         lines = _wrap(CUE["text"] * 5 + "x" * 200, 40, 500, 2)
@@ -176,15 +176,15 @@ class TestPanel(unittest.TestCase):
             "complete", "partial_junction", "choice_visible", "branch_selected",
         })
         for event in events:
-            self.assertNotEqual(_route_hint(event), _route_hint(None), event["status"])
+            self.assertNotEqual(route_hint(event), route_hint(None), event["status"])
 
     def test_marker_that_cannot_be_used_yet_says_why(self):
         event = {"status": "expected_visible", "expected": 10, "seen": [10]}
-        self.assertIn("confirming", _route_hint(event)[0])
+        self.assertIn("confirming", route_hint(event)[0])
         with patch.object(dashboard.config, "AUTO_CONFIRM_S", None):
-            self.assertIn("press C", _route_hint(event)[0])
-        self.assertIn("unmute", _route_hint(event, muted=True)[0])
-        self.assertIn("move closer", _route_hint({**event, "too_far": True}, muted=True)[0])
+            self.assertIn("press C", route_hint(event)[0])
+        self.assertIn("unmute", route_hint(event, muted=True)[0])
+        self.assertIn("move closer", route_hint({**event, "too_far": True}, muted=True)[0])
 
     def test_key_guide_lists_only_keys_that_work_for_the_route(self):
         import main
@@ -194,7 +194,7 @@ class TestPanel(unittest.TestCase):
 
         self.assertEqual(letters("none"), set("mvsafq"))
         self.assertEqual(letters("basic"), set("mvsafqcx"))
-        self.assertEqual(letters("lounge"), set("mvsafqcxlr"))
+        self.assertEqual(letters("lounge"), set("mvsafqcxler"))
         for route_mode in ("none", "basic", "lounge"):
             for letter in "abcdefghijklmnopqrstuvwxyz":
                 voice, route, session = MagicMock(muted=False, failed=False), MagicMock(), MagicMock()
@@ -242,7 +242,8 @@ class TestShow(unittest.TestCase):
                         patch.object(main.cv2, "imshow") as imshow, \
                         patch.object(main.cv2, "waitKey", return_value=ord("q")):
                     checkpoint = route.observe([10]) if route and status == "ok" else None
-                    key = main._show(Frame(0, 0.0, black()), [], 24.0, 38.0, voice, checkpoint, status, route, mode)
+                    state = main.view_state(24.0, 38.0, voice, checkpoint, status, route, mode)
+                    key = main.OpenCvScreen().show(Frame(0, 0.0, black()), [], voice, main.NO_SESSION, state)
                     self.assertEqual(key, ord("q"))
                     imshow.assert_called_once()
 

@@ -14,7 +14,7 @@ class AutoConfirm:
     While muted nothing counts, because the wearer would not hear the instruction.
     """
 
-    def __init__(self, hold_s: Optional[float] = config.AUTO_CONFIRM_S) -> None:
+    def __init__(self, hold_s: Optional[float]) -> None:
         self._hold_s = hold_s  # None = off
         self._marker: Optional[int] = None
         self._since = self._last_seen = 0.0

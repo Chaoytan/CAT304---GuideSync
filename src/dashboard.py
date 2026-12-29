@@ -16,6 +16,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from src import config
+from src.navigation.step_route import in_words
 from src.obstacle_analyzer import PRIORITY_RANK, get_priority
 from src.session_store import Analysis, History
 from src.zones import zone_lines
@@ -62,7 +63,8 @@ GENERAL_KEYS = (
     Key("q", "Quit"),
 )
 ROUTE_KEYS = (Key("c", "Confirm checkpoint", "expected_visible"), Key("x", "Reset route"))
-LOUNGE_KEYS = (Key("lr", "Choose left / right", "choice_visible"),)
+CHOICE_KEYS = {"left": "l", "centre": "e", "right": "r"}
+LOUNGE_KEYS = (Key("ler", "Left / centre / right", "choice_visible"),)
 
 
 def open_window(name: str) -> None:
@@ -254,10 +256,31 @@ def _draw_camera_lost(picture: np.ndarray, s: float) -> None:
     _put(picture, note, cx - _text_width(note, note_size) // 2, cy + round(50 * s), note_size, TEXT)
 
 
+def draw_picture(frame: np.ndarray, detections: Iterable, width: int, height: int, *, camera_status: str = "ok",
+                 distance: Callable | None = None, detector_width: int = config.INPUT_WIDTH) -> np.ndarray:
+    """Return only the camera picture with its labels, as big as fits in width x height. The frame is not changed."""
+    h, w = frame.shape[:2]
+    scale = min(width / w, height / h)
+    w, h = max(1, round(w * scale)), max(1, round(h * scale))
+    picture = cv2.resize(frame, (w, h), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
+    s = min(1.4, max(0.6, h / 1080))
+    if camera_status == "ok":
+        _draw_zones(picture, s)
+        _draw_detections(picture, detections, w / detector_width, s, distance)
+    else:
+        _draw_camera_lost(picture, s)
+    return picture
+
+
 # ---------- Panel and message bar ----------
 
-def _usable_status(checkpoint: dict | None, muted: bool) -> str:
-    """Return the checkpoint status, or why C, L and R do nothing now although the marker is visible."""
+def choices(checkpoint: dict | None) -> tuple[str, ...]:
+    """Return the sides that a visible junction offers; the original lounge route has left and right."""
+    return (checkpoint or {}).get("choices", ("left", "right"))
+
+
+def usable_status(checkpoint: dict | None, muted: bool) -> str:
+    """Return the checkpoint status, or why C, L, E and R do nothing now although the marker is visible."""
     status = checkpoint.get("status", "") if checkpoint else ""
     if status in ("expected_visible", "choice_visible"):
         if checkpoint.get("too_far"):
@@ -267,22 +290,22 @@ def _usable_status(checkpoint: dict | None, muted: bool) -> str:
     return status
 
 
-def _route_hint(checkpoint: dict | None, muted: bool = False) -> tuple[str, tuple[int, int, int]]:
+def route_hint(checkpoint: dict | None, muted: bool = False) -> tuple[str, tuple[int, int, int]]:
     """Explain the checkpoint status in plain words, with a colour."""
-    status = _usable_status(checkpoint, muted)
+    status = usable_status(checkpoint, muted)
     expected = checkpoint.get("expected") if checkpoint else None
     looking = f"Looking for marker {expected}" if expected is not None else "Looking for the junction markers"
     hints = {
         "expected_visible": ("Marker visible: " + ("press C" if config.AUTO_CONFIRM_S is None else "confirming..."), ACCENT),
         "confirmed": ("Checkpoint confirmed", ACCENT),
-        "choice_visible": ("Junction visible: press L or R", ACCENT),
+        "choice_visible": (f"Junction visible: press {in_words([CHOICE_KEYS[side].upper() for side in choices(checkpoint)])}", ACCENT),
         "too_far": ("Marker visible but too far: move closer", WARNING),
         "muted": ("Marker visible: press M to unmute first", WARNING),
         "branch_selected": ("Branch selected", ACCENT),
         "complete": ("Route complete", ACCENT),
         "not_visible": (looking, MUTED_TEXT),
         "already_confirmed": (f"Already confirmed. {looking}", MUTED_TEXT),
-        "partial_junction": ("Only one junction marker visible", WARNING),
+        "partial_junction": ("Not all junction markers visible", WARNING),
         "ambiguous": ("Several markers equally close: move closer to one", WARNING),
         "unknown": ("This marker is not on the route", WARNING),
         "out_of_order": (f"Not the next marker. {looking}", WARNING),
@@ -290,7 +313,7 @@ def _route_hint(checkpoint: dict | None, muted: bool = False) -> tuple[str, tupl
     return hints.get(status, ("Waiting for the camera", MUTED_TEXT))
 
 
-def _marker_ids(checkpoint: dict | None) -> str:
+def marker_ids(checkpoint: dict | None) -> str:
     """Return the expected and seen marker IDs, for checking the route."""
     if not checkpoint:
         return ""
@@ -299,7 +322,7 @@ def _marker_ids(checkpoint: dict | None) -> str:
     return f"Seen: {seen}" if expected is None else f"Expected: {expected}   Seen: {seen}"
 
 
-def _visible_steps(progress: Sequence[tuple[str, str]]) -> Sequence[tuple[str, str]]:
+def visible_steps(progress: Sequence[tuple[str, str]]) -> Sequence[tuple[str, str]]:
     """Return at most MAX_ROUTE_ROWS steps, keeping the current one in view."""
     done = sum(state == "done" for _, state in progress)
     start = max(0, min(done - MAX_ROUTE_ROWS // 2, len(progress) - MAX_ROUTE_ROWS))
@@ -344,7 +367,7 @@ def _panel(height: int, s: float, camera_status: str, muted: bool, voice_failed:
     if progress:
         done = sum(state == "done" for _, state in progress)
         _put(panel, f"ROUTE   {done} of {len(progress)} done", left, y, px(24), MUTED_TEXT, True)
-        for name, state in _visible_steps(progress):
+        for name, state in visible_steps(progress):
             y += px(42)
             _draw_step_icon(panel, left + px(10), y, state, s)
             colour = TEXT if state == "current" else MUTED_TEXT
@@ -428,7 +451,7 @@ def _summary_popup(max_width: int, max_height: int, text: str, recent: tuple[tup
     return popup
 
 
-def _time_words(seconds: float | None) -> str:
+def time_words(seconds: float | None) -> str:
     """Return e.g. "2 min 14 s"."""
     if seconds is None:
         return "-"
@@ -444,10 +467,10 @@ def analysis_rows(now: Analysis, before: History) -> list[tuple[str, str, str]]:
     def share(count: int) -> str:
         return f"{count} of {before.sessions} sessions" if before.sessions else "-"
 
-    rows = [("Session time", _time_words(now.duration_s), _time_words(before.duration_s))]
+    rows = [("Session time", time_words(now.duration_s), time_words(before.duration_s))]
     if now.completed is not None:
         rows += [
-            ("Route time", _time_words(now.route_time_s), _time_words(before.route_time_s)),
+            ("Route time", time_words(now.route_time_s), time_words(before.route_time_s)),
             ("Checkpoints", f"{now.done} of {now.total}" + (" (completed)" if now.completed else ""),
              f"{share(before.completed)} completed" if before.sessions else "-"),
             ("Wrong branch", str(now.wrong_turns), share(before.wrong_turn_sessions)),
@@ -499,7 +522,7 @@ def _analysis_popup(max_width: int, max_height: int, analysis: tuple, not_saved:
                 bar_start, bar_space = second + px(80), third - second
                 bar = max(px(4), round(bar_space * seconds / longest))
                 cv2.rectangle(popup, (bar_start, y - px(11)), (bar_start + bar, y + px(11)), ACCENT, -1)
-                _put(popup, _time_words(seconds), bar_start + bar + px(16), y, size, TEXT)
+                _put(popup, time_words(seconds), bar_start + bar + px(16), y, size, TEXT)
         if now.announced:
             y += px(64)
             words = "     ".join(f"{name.capitalize()} {count}" for name, count in now.announced)
@@ -544,8 +567,8 @@ def draw(
 
     panel = _panel(
         height, s, camera_status, muted, voice_failed, route_mode,
-        tuple(progress), _route_hint(checkpoint, muted), _marker_ids(checkpoint),
-        _usable_status(checkpoint, muted),
+        tuple(progress), route_hint(checkpoint, muted), marker_ids(checkpoint),
+        usable_status(checkpoint, muted),
     )
     left = panel.shape[1]
     view = np.empty((height, left + w, 3), dtype=np.uint8)

@@ -70,6 +70,7 @@ class Camera:
         self.reopen_interval_s = reopen_interval_s
 
         self._cap: Optional[cv2.VideoCapture] = None
+        self._size: Optional[tuple[int, int]] = None  # what the camera gave when first opened
         self._lock = threading.Lock()
         self._latest: Optional[Frame] = None
         self._next_id = 0
@@ -88,10 +89,12 @@ class Camera:
     def _open(self) -> bool:
         """Open the camera and request MJPG, size and frame rate.
 
-        Returns False if the device does not accept the requested size.
-        Windows renumbers cameras when one is unplugged, so the same index
-        can point at the built-in webcam (which only gives 1280x720). The
-        size check stops us from silently switching to the wrong camera.
+        The first time, any size is accepted: a camera without the requested
+        size gives its nearest one (many built-in webcams give 1280x720).
+        A reopened camera must give the same size as before, else this returns
+        False. Windows renumbers cameras when one is unplugged, so the same
+        index can point at another camera. The size check stops us from
+        silently switching to it when the sizes differ.
         It is a practical safeguard, not a true device identity check.
         """
         cap = cv2.VideoCapture(self.index, self._backend())
@@ -104,13 +107,14 @@ class Camera:
         cap.set(cv2.CAP_PROP_FPS, self.fps)
         got_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         got_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        if (got_w, got_h) != (self.width, self.height):
+        if self._size not in (None, (got_w, got_h)):
             self.last_open_error = (
                 f"camera {self.index} gave {got_w}x{got_h}, "
-                f"expected {self.width}x{self.height} (wrong camera?)"
+                f"expected {self._size[0]}x{self._size[1]} (wrong camera?)"
             )
             cap.release()
             return False
+        self._size = (got_w, got_h)
         self._cap = cap
         return True
 
@@ -134,6 +138,7 @@ class Camera:
         if self._running:
             return
         self.last_open_error = "camera did not open"
+        self._size = None
         if not self._open():
             raise RuntimeError(
                 f"Could not open camera index {self.index}: {self.last_open_error}. "
