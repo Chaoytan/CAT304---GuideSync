@@ -68,15 +68,20 @@ class _BackendEngine(SpeechEngine):
         return not self.interrupted
 
 
-class SpeechLog:
-    """Writes each speech result to a CSV as it happens, so a long run or a crash loses nothing.
+def is_speech_result(entry: dict[str, Any]) -> bool:
+    """Return True for ``SpeechManager`` events worth saving.
 
     Messages held back by the cooldown, muting or a newer copy are left out:
     that happens on almost every frame.
     """
+    held_back = entry["event"] == "dropped" and entry["reason"] in {"cooldown", "duplicate_active", "replaced", "paused"}
+    return entry["event"] != "submitted" and not held_back
+
+
+class SpeechLog:
+    """Writes each speech result to a CSV as it happens, so a long run or a crash loses nothing."""
 
     COLUMNS = ("time", "event", "reason", "kind", "priority", "latency_s", "text")
-    _EVERY_FRAME = {"cooldown", "duplicate_active", "replaced", "paused"}
 
     def __init__(self, path: str) -> None:
         self._file = open(path, "w", newline="", encoding="utf-8", buffering=1)  # written line by line
@@ -84,9 +89,7 @@ class SpeechLog:
         self._rows.writerow(self.COLUMNS)
 
     def write(self, entry: dict[str, Any]) -> None:
-        """Receive one event from ``SpeechManager``."""
-        if entry["event"] == "submitted" or (entry["event"] == "dropped" and entry["reason"] in self._EVERY_FRAME):
-            return
+        """Write one speech result."""
         latency = entry.get("latency_s")
         self._rows.writerow([
             f"{time.time():.3f}", entry["event"], entry["reason"], entry.get("kind", ""), entry.get("priority", ""),
@@ -107,6 +110,7 @@ class VoiceGuidance:
         speech_config: SpeechConfig | None = None,
         say_distance: bool = False,
         log_path: str | None = None,
+        on_result: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self._backend_factory = backend_factory
         self._min_gap = config.MIN_GAP_BETWEEN_SPEECH_S if min_gap is None else min_gap
@@ -129,6 +133,7 @@ class VoiceGuidance:
         self._muted_notice: Message | None = None
         self._log_path = log_path
         self._log: SpeechLog | None = None
+        self._on_result = on_result  # also receives each speech result; it must not wait
         self._no_audio = False  # True when speech is only printed because the voice did not start
 
     def _build_engine(self) -> SpeechEngine:
@@ -156,11 +161,17 @@ class VoiceGuidance:
         if self._manager is None:
             if self._log_path is not None:
                 self._log = SpeechLog(self._log_path)
-            self._manager = SpeechManager(self._build_engine(), self._speech_config,
-                                          on_event=self._log.write if self._log is not None else None)
+            self._manager = SpeechManager(self._build_engine(), self._speech_config, on_event=self._save_event)
             if self._muted:
                 self._manager.pause()
         return self
+
+    def _save_event(self, entry: dict[str, Any]) -> None:
+        if is_speech_result(entry):
+            if self._on_result is not None:
+                self._on_result(entry)
+            if self._log is not None:
+                self._log.write(entry)
 
     def stop(self) -> None:
         if self._manager is not None:

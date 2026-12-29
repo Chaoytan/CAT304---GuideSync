@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from src import config
 from src.obstacle_analyzer import PRIORITY_RANK, get_priority
+from src.session_store import Analysis, History
 from src.zones import zone_lines
 
 
@@ -56,7 +57,8 @@ class Key(NamedTuple):
 
 
 GENERAL_KEYS = (
-    Key("m", "Mute / unmute"), Key("v", "Repeat message"), Key("s", "Summary"), Key("f", "Full screen on / off"),
+    Key("m", "Mute / unmute"), Key("v", "Repeat message"), Key("s", "Summary"), Key("a", "Session analysis"),
+    Key("f", "Full screen on / off"),
     Key("q", "Quit"),
 )
 ROUTE_KEYS = (Key("c", "Confirm checkpoint", "expected_visible"), Key("x", "Reset route"))
@@ -271,7 +273,8 @@ def _route_hint(checkpoint: dict | None, muted: bool = False) -> tuple[str, tupl
     expected = checkpoint.get("expected") if checkpoint else None
     looking = f"Looking for marker {expected}" if expected is not None else "Looking for the junction markers"
     hints = {
-        "expected_visible": ("Marker visible: press C", ACCENT),
+        "expected_visible": ("Marker visible: " + ("press C" if config.AUTO_CONFIRM_S is None else "confirming..."), ACCENT),
+        "confirmed": ("Checkpoint confirmed", ACCENT),
         "choice_visible": ("Junction visible: press L or R", ACCENT),
         "too_far": ("Marker visible but too far: move closer", WARNING),
         "muted": ("Marker visible: press M to unmute first", WARNING),
@@ -425,6 +428,88 @@ def _summary_popup(max_width: int, max_height: int, text: str, recent: tuple[tup
     return popup
 
 
+def _time_words(seconds: float | None) -> str:
+    """Return e.g. "2 min 14 s"."""
+    if seconds is None:
+        return "-"
+    minutes, rest = divmod(round(seconds), 60)
+    return f"{minutes} min {rest} s" if minutes else f"{rest} s"
+
+
+def analysis_rows(now: Analysis, before: History) -> list[tuple[str, str, str]]:
+    """Return (label, this session, earlier sessions) in words. Also used by scripts/report.py."""
+    def number(value: float | None, unit: str, digits: int = 0) -> str:
+        return "-" if value is None else f"{value:.{digits}f} {unit}"
+
+    def share(count: int) -> str:
+        return f"{count} of {before.sessions} sessions" if before.sessions else "-"
+
+    rows = [("Session time", _time_words(now.duration_s), _time_words(before.duration_s))]
+    if now.completed is not None:
+        rows += [
+            ("Route time", _time_words(now.route_time_s), _time_words(before.route_time_s)),
+            ("Checkpoints", f"{now.done} of {now.total}" + (" (completed)" if now.completed else ""),
+             f"{share(before.completed)} completed" if before.sessions else "-"),
+            ("Wrong branch", str(now.wrong_turns), share(before.wrong_turn_sessions)),
+            ("Refused: too far", str(now.too_far), ""),
+        ]
+    return rows + [
+        ("Speech delay", number(now.delay_s, "s", 1), number(before.delay_s, "s", 1)),
+        ("Speech", f"{now.spoken} spoken, {now.interrupted} cut off, {now.failed} failed", ""),
+        ("Speed", number(now.fps, "FPS"), number(before.fps, "FPS")),
+        ("Detection time", number(now.detection_ms, "ms"), number(before.detection_ms, "ms")),
+        ("Camera lost", str(now.camera_lost), share(before.camera_lost_sessions)),
+    ]
+
+
+@lru_cache(maxsize=2)
+def _analysis_popup(max_width: int, max_height: int, analysis: tuple, not_saved: bool, s: float) -> np.ndarray:
+    """Draw the results of this session beside the average of the earlier ones."""
+    def px(value: float) -> int:
+        return round(value * s)
+
+    pad, size, small = px(40), px(30), px(24)
+    width = min(max_width, px(1300))
+    inner = width - 2 * pad
+    second, third = pad + round(inner * 0.27), pad + round(inner * 0.68)
+    popup = _surface(max_height, width)
+    y = pad
+    _put(popup, "SESSION ANALYSIS   (press A to close)", pad, y, small, MUTED_TEXT, True)
+    if not analysis:
+        y += px(60)
+        _put(popup, "The session database is not working." if not_saved else "Loading...", pad, y, size, TEXT)
+    else:
+        now, before = analysis
+        y += px(58)
+        _put(popup, "THIS SESSION", second, y, small, ACCENT, True)
+        earlier = f"LAST {before.sessions}, SAME ROUTE" if before.sessions else "NO EARLIER SESSIONS"
+        _put(popup, _shorten(earlier, small, width - third - pad // 2, True), third, y, small, MUTED_TEXT, True)
+        for label, mine, others in analysis_rows(now, before):
+            y += px(46)
+            _put(popup, label, pad, y, size, MUTED_TEXT)
+            _put(popup, _shorten(mine, size, third - second - px(12)), second, y, size, TEXT)
+            _put(popup, _shorten(others, size, width - third - pad // 2), third, y, size, MUTED_TEXT)
+        if now.legs:
+            y += px(64)
+            _put(popup, "TIME TO REACH EACH CHECKPOINT, FROM THE ONE BEFORE", pad, y, small, MUTED_TEXT, True)
+            longest = max(seconds for _, seconds in now.legs) or 1
+            for name, seconds in now.legs[-5:]:
+                y += px(44)
+                _put(popup, _shorten(name, size, second - pad + px(60)), pad, y, size, TEXT)
+                bar_start, bar_space = second + px(80), third - second
+                bar = max(px(4), round(bar_space * seconds / longest))
+                cv2.rectangle(popup, (bar_start, y - px(11)), (bar_start + bar, y + px(11)), ACCENT, -1)
+                _put(popup, _time_words(seconds), bar_start + bar + px(16), y, size, TEXT)
+        if now.announced:
+            y += px(64)
+            words = "     ".join(f"{name.capitalize()} {count}" for name, count in now.announced)
+            _put(popup, "TIMES SPOKEN", pad, y, small, MUTED_TEXT, True)
+            _put(popup, _shorten(words, size, width - second - pad), second, y, size, TEXT)
+    popup = popup[:min(max_height, y + pad)].copy()
+    cv2.rectangle(popup, (0, 0), (width - 1, popup.shape[0] - 1), ACCENT, max(2, px(3)))
+    return popup
+
+
 def draw(
     frame: np.ndarray,
     detections: Iterable,
@@ -443,8 +528,13 @@ def draw(
     progress: Iterable[tuple[str, str]] = (),
     detector_width: int = config.INPUT_WIDTH,
     distance: Callable | None = None,
+    analysis: tuple | None = None,
+    not_saved: bool = False,
 ) -> np.ndarray:
-    """Return the complete dashboard for one camera frame, without changing the frame."""
+    """Return the complete dashboard for one camera frame, without changing the frame.
+
+    `analysis` is (this session, earlier sessions), empty while it is being worked out, or None when closed.
+    """
     h, w = frame.shape[:2]
     if h < MIN_PICTURE_HEIGHT:
         w, h = round(w * MIN_PICTURE_HEIGHT / h), MIN_PICTURE_HEIGHT
@@ -464,15 +554,20 @@ def draw(
     if checkpoint and checkpoint.get("distance_m"):
         speed += f"     Marker {checkpoint['distance_m']:.1f} m"
     _put(view, speed, round(32 * s), height - round(34 * s), round(24 * s), MUTED_TEXT)
+    if not_saved:
+        _put(view, "Session is not saved", round(32 * s), height - round(68 * s), round(24 * s), ERROR, True)
     picture = view[:h, left:]
     picture[:] = frame
 
     if camera_status == "ok":
         _draw_zones(picture, s)
         _draw_detections(picture, detections, w / detector_width, s, distance)
-        if summary is not None:
+        if summary is not None or analysis is not None:
             margin = round(40 * s)
-            popup = _summary_popup(w - 2 * margin, h - 2 * margin, summary[0], tuple(summary[1]), s)
+            if summary is not None:  # it was asked for last, and closes by itself
+                popup = _summary_popup(w - 2 * margin, h - 2 * margin, summary[0], tuple(summary[1]), s)
+            else:
+                popup = _analysis_popup(w - 2 * margin, h - 2 * margin, analysis, not_saved, s)
             x, y = (w - popup.shape[1]) // 2, (h - popup.shape[0]) // 2
             picture[y:y + popup.shape[0], x:x + popup.shape[1]] = popup
     else:

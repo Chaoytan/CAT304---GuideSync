@@ -24,7 +24,7 @@ Print each PNG on white paper with its white margin intact. The sample route use
 python scripts/camera/find_cam.py
 python -m scripts.navigation.checkpoint_demo --camera 3
 ```
-Replace `3` with the external camera index on your laptop. Show marker 10, then 20, then 30. Press `c` while the expected marker is visible to simulate operator confirmation; `r` resets and `q` quits.
+Replace `3` with the external camera index on your laptop. Show marker 10, then 20, then 30. Press `c` while the expected marker is visible to simulate confirmation (this standalone demo does not confirm by itself; `main.py` does, see `src/navigation/auto_confirm.py`); `r` resets and `q` quits.
 
 ## How the files work
 - `src/navigation/direction_checkpoint.py`: `locate_objects()`, `MarkerReader`, `Route`, and `process_frame()`. Uses `src/navigation/routes/route.json` (`DICT_4X4_50`).

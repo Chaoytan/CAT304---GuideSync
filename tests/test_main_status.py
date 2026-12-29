@@ -194,7 +194,7 @@ class MainFailureTests(StatusCase):
         detector = mock.Mock()
         detector.detect.side_effect = [[], RuntimeError("GPU failure")]  # warm-up, then crash
         args = argparse.Namespace(source=None, fake=False, fast=False, device="cpu", distance=False, phone=False, marker_cm=15.0,
-                                  no_voice=True, no_ui=True, route="none")
+                                  no_voice=True, no_ui=True, route="none", tester="")
         with tempfile.TemporaryDirectory() as logs, \
                 mock.patch.object(main, "parse_args", return_value=args), \
                 mock.patch.object(main, "_build_voice", return_value=self.voice), \

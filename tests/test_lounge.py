@@ -72,7 +72,7 @@ class TestLounge(unittest.TestCase):
                 marker = self.route.stops[state][0]
                 self.route.state = state
                 cue = self.route.observe([marker])["text"]
-                self.assertIn("Confirm", cue)
+                self.assertIn("Walk towards", cue)
                 self.assertNotIn(instruction, cue)
                 self.assertTrue(self.route.confirm(marker))
                 self.assertIn(instruction, self.route.confirmation["text"])

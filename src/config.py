@@ -106,6 +106,10 @@ MARKER_MAX_SIZE_RATIO = 1.5
 # Otherwise "turn right here" could be said several metres before the junction.
 # This is 2 m plus a margin: our 2 m tests are worked out as 1.98 to 2.04 m.
 MARKER_CONFIRM_MAX_M = 2.1
+# A checkpoint is confirmed by itself after its marker was in view this close for this
+# long. None = only by hand (C on the keyboard, tap on the phone).
+AUTO_CONFIRM_S: Optional[float] = 1.0
+AUTO_CONFIRM_GAP_S = 0.5  # the marker may be missed this long, e.g. in a blurred frame
 MARKER_SIZE_M = 0.15  # side of the printed black square; --marker-cm overrides it
 # Focal length as a fraction of the picture width: 924 / 1920. Worked out from
 # our 15 cm marker tests at 1080p: 139-141 px at 1 m, 68-70 px at 2 m, 45-47 px
@@ -159,6 +163,7 @@ TTS_OBJECT_TTL_S = 2.0
 REPEAT_COOLDOWN_S = 5.0
 SUMMARY_POPUP_S = 8.0  # the summary pop-up stays this long after the summary was spoken
 LOG_DIR = "logs"
+SESSION_DB_NAME = "guidesync.db"  # SQLite results of every session, in LOG_DIR
 
 
 def snapshot() -> Dict[str, object]:

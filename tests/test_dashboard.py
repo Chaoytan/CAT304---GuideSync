@@ -180,7 +180,9 @@ class TestPanel(unittest.TestCase):
 
     def test_marker_that_cannot_be_used_yet_says_why(self):
         event = {"status": "expected_visible", "expected": 10, "seen": [10]}
-        self.assertIn("press C", _route_hint(event)[0])
+        self.assertIn("confirming", _route_hint(event)[0])
+        with patch.object(dashboard.config, "AUTO_CONFIRM_S", None):
+            self.assertIn("press C", _route_hint(event)[0])
         self.assertIn("unmute", _route_hint(event, muted=True)[0])
         self.assertIn("move closer", _route_hint({**event, "too_far": True}, muted=True)[0])
 
@@ -190,18 +192,18 @@ class TestPanel(unittest.TestCase):
         def letters(route_mode):
             return {letter for key in keys_for_route(route_mode) for letter in key.letters}
 
-        self.assertEqual(letters("none"), set("mvsfq"))
-        self.assertEqual(letters("basic"), set("mvsfqcx"))
-        self.assertEqual(letters("lounge"), set("mvsfqcxlr"))
+        self.assertEqual(letters("none"), set("mvsafq"))
+        self.assertEqual(letters("basic"), set("mvsafqcx"))
+        self.assertEqual(letters("lounge"), set("mvsafqcxlr"))
         for route_mode in ("none", "basic", "lounge"):
             for letter in "abcdefghijklmnopqrstuvwxyz":
-                voice, route = MagicMock(muted=False, failed=False), MagicMock()
+                voice, route, session = MagicMock(muted=False, failed=False), MagicMock(), MagicMock()
                 with patch.object(main.dashboard, "toggle_full_screen") as full_screen:
                     keep_running, _ = main._handle_key(
-                        ord(letter), voice, None if route_mode == "none" else route, {"expected": 10}, route_mode
+                        ord(letter), voice, None if route_mode == "none" else route, {"expected": 10}, route_mode, session
                     )
                 works = (not keep_running or full_screen.called
-                         or bool(voice.method_calls) or bool(route.method_calls))
+                         or bool(voice.method_calls) or bool(route.method_calls) or bool(session.method_calls))
                 self.assertEqual(works, letter in letters(route_mode), (route_mode, letter))
 
 

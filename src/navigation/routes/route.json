@@ -2,19 +2,19 @@
   {
     "id": 10,
     "name": "Entrance",
-    "cue": "Entrance marker identified. Confirm when you are near it.",
+    "cue": "Entrance marker identified. Walk towards it.",
     "confirmed": "Confirmed. This is the start of the demonstration route."
   },
   {
     "id": 20,
     "name": "Junction A",
-    "cue": "Junction A marker identified. Confirm when you are near it.",
+    "cue": "Junction A marker identified. Walk towards it.",
     "confirmed": "Confirmed. The planned route continues left at Junction A."
   },
   {
     "id": 30,
     "name": "Room A",
-    "cue": "Room A entrance marker identified. Confirm arrival to finish.",
+    "cue": "Room A entrance marker identified. Walk towards it to finish.",
     "confirmed": "Arrival confirmed. The route is complete."
   }
 ]
