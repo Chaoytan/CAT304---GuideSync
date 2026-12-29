@@ -47,6 +47,9 @@ class AdapterOptions:
     include_position: bool = True             # "left of view"
     position_in_key: bool = False             # True -> moving objects count as new messages
     label_priorities: Mapping[str, Any] = field(default_factory=dict)  # e.g. {"person": "HIGH"}
+    # (label, box) -> (metres for sorting, words like "about 2 metres") or None if unknown.
+    # None here = never say a distance.
+    distance: Optional[Callable[[str, Any], Optional[Tuple[float, str]]]] = None
 
     def __post_init__(self) -> None:
         if self.labels is not None:
@@ -87,6 +90,7 @@ class _Detection:
     confidence: Optional[float]
     position: Optional[str]
     timestamp: Optional[float] = None   # capture time of the camera frame (time.monotonic())
+    distance: Optional[Tuple[float, str]] = None   # (metres, words), or None if unknown
 
 
 # --------------------------------------------------------------------------- registry
@@ -213,6 +217,7 @@ def _text_message(d: Mapping) -> Message:
         msg.created_at = float(d["timestamp"])
     msg.interrupt = bool(d.get("interrupt", False))
     msg.bypass_cooldown = bool(d.get("bypass_cooldown", False))
+    repeat_text = d.get("repeat_text")
 
     # Enrich ObstacleAnalyzer decisions (message + label + direction) and
     # Module 2 checkpoint/lounge events (text + duplicate_key + status) when
@@ -234,6 +239,9 @@ def _text_message(d: Mapping) -> Message:
                 msg.priority = Priority.HIGH
             msg.meta = {"status": d.get("status"), "seen": d.get("seen"), "expected": d.get("expected")}
 
+    if repeat_text:
+        msg.meta["repeat_text"] = str(repeat_text)
+    msg.live_text = d.get("live_text")
     return msg
 
 
@@ -345,7 +353,8 @@ def _detection_from_mapping(d: Mapping, opts: AdapterOptions) -> Optional[_Detec
         pos = _position_from_box(_first(d, _BOX_KEYS), _width_of(d, opts),
                                  str(d.get("bbox_format", "xyxy")).lower())
     return _Detection(label=label, confidence=conf_f, position=pos,
-                      timestamp=_to_float(d.get("timestamp")))
+                      timestamp=_to_float(d.get("timestamp")),
+                      distance=opts.distance(label, _first(d, _BOX_KEYS)) if opts.distance else None)
 
 
 def _passes(label: str, conf: Optional[float], opts: AdapterOptions) -> bool:
@@ -397,7 +406,8 @@ def _collect_object(raw: Any, opts: AdapterOptions, out: List[Any]) -> None:
             if pos is None:
                 pos = _position_from_box(box, float(width) if width else None)
             out.append(_Detection(str(label), conf_f, pos,
-                                  timestamp=_to_float(getattr(raw, "timestamp", None))))
+                                  timestamp=_to_float(getattr(raw, "timestamp", None)),
+                                  distance=opts.distance(str(label), box) if opts.distance else None))
     else:
         raise UnsupportedInputError(
             f"Cannot turn {type(raw).__name__!r} into speech. Pass a string, dict, Message, "
@@ -423,6 +433,17 @@ def _plural(label: str) -> str:
     if low.endswith(("s", "x", "ch", "sh")):
         return low + "es"
     return low + "s"
+
+
+def _distance_words(members: List[_Detection]) -> str:
+    """Return the distance part of a sentence; for a group that differs, only the nearest one."""
+    known = [m.distance for m in members if m.distance is not None]
+    if not known:
+        return ""
+    words = min(known)[1]
+    if len(known) == len(members):
+        return f", {words}" if len({w for _, w in known}) == 1 else f", nearest {words}"
+    return f", one {words}"     # another one is of unknown distance and may be nearer
 
 
 def _finalise(items: List[Any], opts: AdapterOptions) -> List[Message]:
@@ -456,9 +477,9 @@ def _detections_to_messages(dets: List[_Detection], opts: AdapterOptions) -> Lis
 
         subject = base.capitalize() if n == 1 else f"{_NUMBER_WORDS.get(n, str(n))} {_plural(base)}"
         if opts.include_position and pos:
-            text = f"{subject}, {pos} of view."
+            text = f"{subject}, {pos} of view{_distance_words(members)}."
         else:
-            text = f"{subject} in view."
+            text = f"{subject} in view{_distance_words(members)}."
 
         key = f"obj:{base}"
         if opts.position_in_key and pos:

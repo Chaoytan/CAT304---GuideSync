@@ -9,6 +9,7 @@ Examples:
     python main.py --source "http://...:8080/video" # IP camera or video file
     python main.py --fake --no-voice                # FakeDetector demo scenario
     python main.py --route basic                    # include ArUco checkpoint guidance
+    python main.py --route lounge --distance --phone  # marker and object distance, phone remote
 
 Keys in the preview window (debug view for the team; wearer hears speech only):
     q = quit, m = mute/unmute voice, v = repeat last, s = scene summary (again to close), f = full screen on/off
@@ -29,11 +30,13 @@ import cv2
 from src import config
 from src.capture import Camera, Frame, camera_index_from_env
 from src.detection import Detector, PersistenceFilter
+from src.distance import MarkerDistance, object_distance
 from src.fake_detector import DEMO_LENGTH_S, DEMO_SCENARIO, FakeDetector, Tick
 from src import dashboard
 from src.navigation.direction_checkpoint import MarkerReader, Route
 from src.navigation.lounge import LoungeRoute
 from src.obstacle_analyzer import prioritize
+from src.phone_remote import PhoneRemote
 from src.tts import KIND_SYSTEM
 from src.voice_guidance import PrintBackend, VoiceGuidance
 
@@ -127,6 +130,8 @@ class _SourceCapture:
 
 
 WINDOW_NAME = "GuideSync"
+PHONE_WINDOW_NAME = "Scan with the phone"
+PHONE_KEYS = {"confirm": "c", "left": "l", "right": "r", "repeat": "v", "mute": "m"}
 IDLE_REDRAW_S = 0.1  # redraw this often while waiting for a new frame
 
 
@@ -144,7 +149,17 @@ def parse_args() -> argparse.Namespace:
         choices=("none", "basic", "lounge"),
         help="enable Module 2 ArUco checkpoint route guidance",
     )
-    return p.parse_args()
+    p.add_argument("--distance", action="store_true",
+                   help="say the approximate distance to markers, and a rough estimate for objects")
+    p.add_argument("--marker-cm", type=float, default=config.MARKER_SIZE_M * 100,
+                   help="with --distance: measured side of the printed black square, in cm (default: %(default)g)")
+    p.add_argument("--phone", action="store_true", help="let a phone on the same Wi-Fi press the main buttons")
+    args = p.parse_args()
+    if args.fake and (args.distance or args.phone):
+        p.error("--distance and --phone need the camera, so they cannot be used with --fake")
+    if args.marker_cm <= 0:
+        p.error("--marker-cm must be more than 0")
+    return args
 
 
 def _init_route(route_mode: str):
@@ -198,11 +213,66 @@ def _handle_key(key: int, voice: VoiceGuidance, route, checkpoint: dict | None, 
     return True, checkpoint
 
 
-def _build_voice(no_voice: bool) -> VoiceGuidance:
-    return VoiceGuidance(backend_factory=PrintBackend if no_voice else None).start()
+def _handle_phone(phone: PhoneRemote, voice: VoiceGuidance, route, checkpoint: dict | None, route_mode: str) -> dict | None:
+    """Treat waiting phone presses like key presses, and tell the wearer what happened.
+
+    The wearer cannot see the dashboard, so every press gets a spoken answer.
+    While muted, nothing but unmuting is done: the route must not move on
+    without the wearer hearing the next instruction.
+    """
+    while (button := phone.next_press()) is not None:
+        if voice.muted and button != "mute":
+            voice.say_muted()
+            continue
+        before = route.progress() if route is not None else None
+        status = checkpoint.get("status") if checkpoint else None
+        _, updated = _handle_key(ord(PHONE_KEYS[button]), voice, route, checkpoint, route_mode)
+        if button == "mute":
+            voice.feedback("Voice muted." if voice.muted else "Voice on.")
+        elif button == "confirm":
+            if route.progress() != before:
+                voice.feedback("Confirmed.")
+                updated = None  # this cue is used up; wait for the next camera frame
+            elif status == "complete":
+                voice.feedback("The route is already complete.")
+            elif status == "choice_visible":
+                voice.feedback("Choose left or right.")
+            else:
+                voice.feedback("Cannot confirm yet. The checkpoint marker is not in view.")
+        elif button in ("left", "right"):
+            if updated is checkpoint:
+                voice.feedback("Cannot choose now. The junction markers are not in view.")
+        checkpoint = updated
+    return checkpoint
 
 
-def _show(frame: Frame, accepted, fps: float, latency_ms: float, voice: VoiceGuidance, checkpoint, status: str, route, route_mode: str) -> int:
+def _start_phone(route_mode: str, show_qr: bool) -> PhoneRemote | None:
+    """Start the phone page and show its address; the program still works without it."""
+    try:
+        phone = PhoneRemote(route_mode).start()
+    except OSError as exc:
+        print(f"Phone remote not started (port {config.PHONE_PORT}): {exc}")
+        return None
+    print(f"Phone remote: open {phone.url} on a phone on the same Wi-Fi.")
+    print("  Tap = confirm, swipe left/right = choose, up = repeat, down = mute. For a screen reader add /buttons.")
+    if show_qr:
+        cv2.imshow(PHONE_WINDOW_NAME, phone.qr_picture())
+        cv2.setWindowProperty(PHONE_WINDOW_NAME, cv2.WND_PROP_TOPMOST, 1)
+    return phone
+
+
+def _build_voice(no_voice: bool, say_distance: bool = False) -> VoiceGuidance:
+    return VoiceGuidance(backend_factory=PrintBackend if no_voice else None, say_distance=say_distance).start()
+
+
+def _describe(detection, say_distance: bool) -> str:
+    """Return one detection for the log, e.g. "chair (centre)" or "chair (centre, about 2 metres)"."""
+    distance = object_distance(detection.class_name, detection.box_xyxy) if say_distance else None
+    return f"{detection.class_name} ({detection.zone}{', ' + distance[1] if distance else ''})"
+
+
+def _show(frame: Frame, accepted, fps: float, latency_ms: float, voice: VoiceGuidance, checkpoint, status: str, route, route_mode: str,
+          say_distance: bool = False) -> int:
     """Draw the team debug window and return the pressed key code."""
     message, speaking = voice.manager.latest_speech
     view = dashboard.draw(
@@ -219,6 +289,7 @@ def _show(frame: Frame, accepted, fps: float, latency_ms: float, voice: VoiceGui
         summary=voice.summary_popup(),
         route_mode=route_mode,
         progress=route.progress() if route is not None else (),
+        distance=object_distance if say_distance else None,
     )
     dashboard.show(WINDOW_NAME, view)
     return cv2.waitKey(1) & 0xFF
@@ -302,13 +373,15 @@ def run_tick_stream(
 def main() -> None:
     args = parse_args()
     route, reader = _init_route(args.route)
+    marker_distance = MarkerDistance(args.marker_cm / 100)
     persistence = PersistenceFilter()
-    voice = _build_voice(args.no_voice)
+    voice = _build_voice(args.no_voice, args.distance)
 
     os.makedirs(config.LOG_DIR, exist_ok=True)
     log_path = os.path.join(config.LOG_DIR, f"run_{datetime.now():%Y%m%d_%H%M%S}.csv")
 
     cam = None
+    phone = None
     try:
         with open(log_path, "w", newline="", encoding="utf-8") as log_file:
             log = csv.writer(log_file)
@@ -333,6 +406,8 @@ def main() -> None:
             last_checkpoint = None
             if not args.no_ui:
                 dashboard.open_window(WINDOW_NAME)
+            if args.phone:
+                phone = _start_phone(args.route, show_qr=not args.no_ui)
             print("Running. Press q in the window (or Ctrl+C) to stop.")
             while True:
                 frame = cam.get_latest()
@@ -341,6 +416,10 @@ def main() -> None:
                 if status != "ok":
                     last_accepted = []
                     last_checkpoint = None
+                if last_checkpoint is None:
+                    marker_distance.reset()  # camera lost or route reset: say the full cue again
+                if phone is not None:
+                    last_checkpoint = _handle_phone(phone, voice, route, last_checkpoint, args.route)
 
                 if getattr(cam, "ended", False):
                     print("Video file ended.")
@@ -350,7 +429,7 @@ def main() -> None:
                 if status != "ok" or frame is None or frame.frame_id == last_id:
                     if not args.no_ui and last_frame is not None:
                         if time.monotonic() - last_shown >= IDLE_REDRAW_S:
-                            key = _show(last_frame, last_accepted, fps, latency_ms, voice, last_checkpoint, status, route, args.route)
+                            key = _show(last_frame, last_accepted, fps, latency_ms, voice, last_checkpoint, status, route, args.route, args.distance)
                             last_shown = time.monotonic()
                         else:
                             key = cv2.waitKey(1) & 0xFF
@@ -365,6 +444,8 @@ def main() -> None:
                 t0 = time.perf_counter()
 
                 checkpoint = route.observe(reader.read(frame.image)) if route is not None and reader is not None else None
+                if checkpoint and args.distance:
+                    marker_distance.update(checkpoint, reader.size_ratios)
                 last_checkpoint = checkpoint
                 if checkpoint and checkpoint.get("text"):
                     voice.speak(checkpoint, created_at=frame.timestamp)
@@ -381,7 +462,7 @@ def main() -> None:
                 spoken_text = (
                     checkpoint["text"]
                     if checkpoint and checkpoint.get("text")
-                    else ", ".join(f"{d.class_name} ({d.zone})" for d in accepted)
+                    else ", ".join(_describe(d, args.distance) for d in accepted)
                 )
                 log.writerow([
                     f"{time.time():.3f}",
@@ -393,7 +474,7 @@ def main() -> None:
                 ])
 
                 if not args.no_ui:
-                    key = _show(frame, accepted, fps, latency_ms, voice, checkpoint, status, route, args.route)
+                    key = _show(frame, accepted, fps, latency_ms, voice, checkpoint, status, route, args.route, args.distance)
                     last_shown = time.monotonic()
                     keep_running, last_checkpoint = _handle_key(key, voice, route, checkpoint, args.route)
                     if not keep_running:
@@ -404,6 +485,8 @@ def main() -> None:
         announce_failure(voice)
         raise
     finally:
+        if phone is not None:
+            phone.stop()
         if cam is not None:
             cam.stop()
         voice.stop()

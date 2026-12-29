@@ -150,7 +150,7 @@ class MainFailureTests(StatusCase):
             frame_id=next(frames), timestamp=time.monotonic(), image=None)
         detector = mock.Mock()
         detector.detect.side_effect = [[], RuntimeError("GPU failure")]  # warm-up, then crash
-        args = argparse.Namespace(source=None, fake=False, fast=False, device="cpu",
+        args = argparse.Namespace(source=None, fake=False, fast=False, device="cpu", distance=False, phone=False, marker_cm=15.0,
                                   no_voice=True, no_ui=True, route="none")
         with tempfile.TemporaryDirectory() as logs, \
                 mock.patch.object(main, "parse_args", return_value=args), \

@@ -1,11 +1,14 @@
 """Tests Pyttsx3Engine's threading/event logic against a mock pyttsx3 (no audio needed)."""
+import os
 import sys
 import threading
 import time
 import types
 import unittest
-from unittest.mock import patch
+import wave
+from unittest.mock import MagicMock, patch
 
+from src.tts.engine import _SilentLoop
 from src.tts import Pyttsx3Engine, SpeechConfig, SpeechManager
 
 
@@ -200,6 +203,26 @@ class TestPyttsx3Engine(unittest.TestCase):
             self.assertEqual(set(eng.last_timing), {"engine_init", "properties", "start_delay"})
             self.assertGreaterEqual(eng.last_timing["start_delay"], 0)
             eng.shutdown()
+
+
+class SilentLoopTests(unittest.TestCase):
+    def test_plays_a_silent_file_and_removes_it(self):
+        winsound = MagicMock()
+        with patch.dict(sys.modules, {"winsound": winsound}):
+            loop = _SilentLoop()
+            loop.start()
+            path = winsound.PlaySound.call_args.args[0]
+            with wave.open(path) as sound:
+                self.assertEqual(set(sound.readframes(sound.getnframes())), {0})
+            loop.stop()
+        self.assertFalse(os.path.exists(path))
+        winsound.PlaySound.assert_called_with(None, 0)
+
+    def test_missing_winsound_is_harmless(self):
+        with patch.dict(sys.modules, {"winsound": None}):
+            loop = _SilentLoop()
+            loop.start()
+            loop.stop()
 
 
 if __name__ == "__main__":

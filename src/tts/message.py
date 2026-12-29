@@ -10,7 +10,7 @@ import enum
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 
 class Priority(enum.IntEnum):
@@ -84,6 +84,8 @@ class Message:
     interrupt        if True, interrupts the message currently being spoken
                      (unless that one is more important).
     bypass_cooldown  if True, ignores the repeat cooldown (used for user requests).
+    live_text        optional function called just before speaking; what it returns replaces
+                     ``text``. For words that would be out of date after waiting in the queue.
     meta             free-form extras (label, confidence, position...), logged only.
     """
 
@@ -95,6 +97,7 @@ class Message:
     created_at: Optional[float] = None
     interrupt: bool = False
     bypass_cooldown: bool = False
+    live_text: Optional[Callable[[], str]] = None
     meta: Dict[str, Any] = field(default_factory=dict)
     seq: int = -1  # assigned by the manager
 

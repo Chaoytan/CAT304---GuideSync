@@ -11,10 +11,13 @@ import time
 from typing import Any, Callable
 
 from src import config
+from src.distance import object_distance
 from src.tts import (
     AdapterOptions,
     KIND_OBJECT,
+    KIND_USER,
     Message,
+    Priority,
     ConsoleEngine,
     Pyttsx3Engine,
     SpeechConfig,
@@ -71,6 +74,7 @@ class VoiceGuidance:
         backend_factory: Callable[[], Any] | None = None,
         min_gap: float | None = None,
         speech_config: SpeechConfig | None = None,
+        say_distance: bool = False,
     ) -> None:
         self._backend_factory = backend_factory
         self._min_gap = config.MIN_GAP_BETWEEN_SPEECH_S if min_gap is None else min_gap
@@ -81,6 +85,7 @@ class VoiceGuidance:
                     frame_width=config.INPUT_WIDTH,
                     labels=config.TARGET_CLASSES,
                     label_priorities=config.TTS_LABEL_PRIORITIES,
+                    distance=object_distance if say_distance else None,
                 ),
             )
             speech_config.ttl_by_kind[KIND_OBJECT] = config.TTS_OBJECT_TTL_S
@@ -89,12 +94,13 @@ class VoiceGuidance:
         self._muted = False
         self._summary: Message | None = None  # shown in the pop-up; None = closed
         self._summary_until = 0.0
+        self._muted_notice: Message | None = None
 
     def _build_engine(self) -> SpeechEngine:
         if self._backend_factory is not None:
             return _BackendEngine(self._backend_factory, self._min_gap)
         try:
-            eng = Pyttsx3Engine(rate=config.SPEECH_RATE, voice=config.SPEECH_VOICE)
+            eng = Pyttsx3Engine(rate=config.SPEECH_RATE, voice=config.SPEECH_VOICE, keep_awake=True)
             eng.check()
             return eng
         except Exception as exc:  # missing package, no audio device, ...
@@ -139,6 +145,8 @@ class VoiceGuidance:
     def unmute(self) -> None:
         self._muted = False
         if self._manager is not None:
+            if self._muted_notice is not None:
+                self._manager.cancel(self._muted_notice)  # no longer true
             self._manager.resume()
 
     @property
@@ -156,9 +164,26 @@ class VoiceGuidance:
             return
         self.manager.submit(decision, **kwargs)
 
+    def feedback(self, text: str) -> Message:
+        """Answer a phone press. Heard while muted, and "repeat" does not say it again."""
+        message = Message(
+            text=text, priority=Priority.USER_REQUEST, kind=KIND_USER,
+            bypass_cooldown=True, meta={"repeatable": False},
+        )
+        self.manager.submit(message)
+        return message
+
+    def say_muted(self) -> None:
+        """Tell the wearer why nothing happens. Quick presses do not pile up."""
+        if self._muted_notice is None or not self.manager.is_active(self._muted_notice):
+            self._muted_notice = self.feedback("You are muted. Unmute to continue.")
+
     def repeat(self) -> None:
-        """Repeat the last spoken message."""
-        self.manager.repeat_last()
+        """Repeat the last spoken message, or say that the voice is muted."""
+        if self.muted:
+            self.say_muted()
+        else:
+            self.manager.repeat_last()
 
     def summary(self) -> None:
         """Speak a brief summary of recently seen objects."""

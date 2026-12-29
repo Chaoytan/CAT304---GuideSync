@@ -92,6 +92,35 @@ ZONE_RIGHT_START = 2 / 3
 # printed at the same size. Markers 20 and 30 at the lounge junction stay a
 # pair as long as neither is more than 1.5 times as far away as the other.
 MARKER_MAX_SIZE_RATIO = 1.5
+# Used only with --distance (distance.py).
+MARKER_SIZE_M = 0.15  # side of the printed black square; --marker-cm overrides it
+# Focal length as a fraction of the picture width: 924 / 1920. Worked out from
+# our 15 cm marker tests at 1080p: 139-141 px at 1 m, 68-70 px at 2 m, 45-47 px
+# at 3 m, all with the marker in the centre. Not measured near the picture edge.
+MARKER_FOCAL_RATIO = 924 / 1920
+MAX_DISTANCE_M = 3.0  # furthest distance measured; beyond it no number is given
+# Middle box size (pixels, 640-wide frame) that the fine-tuned model gives at
+# 3 m, on the 75 reference photos of 1 Dec 2026 (7 to 22 boxes per class).
+OBJECT_HEIGHT_AT_3_M: Dict[str, float] = {
+    "person": 156.0,  # 148 to 195 px
+    "chair": 115.0,  # 112 to 117 px
+    "bottle": 31.6,  # 30 to 36 px
+    "dining table": 91.2,  # 89 to 143 px
+}
+# A backpack is 28 to 31 px high lying down but 48 to 55 px upright; its box
+# diagonal is about the same (20 of 22 boxes give 3 m, 0 of 22 by height).
+OBJECT_DIAGONAL_AT_3_M: Dict[str, float] = {"backpack": 63.5}
+# Used as well when the box is cut off by the picture edge.
+OBJECT_WIDTH_AT_3_M: Dict[str, float] = {
+    "person": 49.4,  # 30 to 74 px
+    "chair": 73.6,  # 68 to 80 px
+    "backpack": 41.5,  # 36 to 65 px
+    "bottle": 14.1,  # 13 to 16 px
+    "dining table": 78.4,  # 76 to 80 px
+}
+
+# ---------- Phone remote (phone_remote.py), used only with --phone ----------
+PHONE_PORT = 8000
 
 # ---------- Rule-based class priority (obstacle_analyzer.py & TTS) ----------
 CLASS_PRIORITY: Dict[str, str] = {
@@ -110,7 +139,7 @@ TTS_LABEL_PRIORITIES: Dict[str, str] = {
 }
 
 # ---------- Voice, App & Logging ----------
-SPEECH_RATE = int(os.environ.get("SPEECH_RATE", "160"))
+SPEECH_RATE = int(os.environ.get("SPEECH_RATE", "200"))
 SPEECH_VOICE = os.environ.get("SPEECH_VOICE", "zira")
 MIN_GAP_BETWEEN_SPEECH_S = 1.0
 TTS_OBJECT_TTL_S = 2.0

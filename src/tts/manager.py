@@ -224,7 +224,8 @@ class SpeechManager:
         cur = self._current
         if cur is None:
             return
-        wants = new.interrupt or (self.config.critical_interrupts and new.priority >= Priority.CRITICAL)
+        wants = (new.interrupt or (self.config.critical_interrupts and new.priority >= Priority.CRITICAL)
+                 or (new.kind == KIND_ROUTE and cur.kind == KIND_OBJECT))
         if wants and new.priority >= cur.priority:
             self.engine.interrupt()
 
@@ -270,7 +271,7 @@ class SpeechManager:
         if last is None:
             text, extra = self.config.repeat_empty_text, "user:repeat_empty"
         else:
-            text, extra = last.text, "user:repeat"
+            text, extra = last.meta.get("repeat_text", last.text), "user:repeat"
         msg = Message(text=text, priority=Priority.USER_REQUEST, key=extra, kind=KIND_USER,
                       bypass_cooldown=True, meta={"user_request": "repeat"})
         return self._submit_message(msg)
@@ -457,7 +458,8 @@ class SpeechManager:
                      if not self._paused or m.priority >= self.config.pause_allows]
             if not cands:
                 return None
-            best = max(cands, key=lambda m: (m.priority, -m.seq))   # highest priority, then oldest
+            # Highest priority first; then route cues before objects; then the oldest.
+            best = max(cands, key=lambda m: (m.priority, m.kind == KIND_ROUTE, -m.seq))
             self._pending.remove(best)
             if self.config.suppression and not best.bypass_cooldown:
                 last = self._last_spoken_end.get(best.effective_key)
@@ -491,6 +493,8 @@ class SpeechManager:
 
             outcome, error = "failed", None
             try:
+                if msg.live_text is not None:
+                    msg.text = msg.live_text()
                 finished = self.engine.speak(msg.text, on_start=_on_start)
                 outcome = "spoken" if finished else "interrupted"
             except Exception as exc:  # noqa: BLE001
@@ -500,7 +504,8 @@ class SpeechManager:
                 self._current = None
                 if outcome == "spoken":
                     self._last_spoken_end[msg.effective_key] = end
-                    self._last_spoken_msg = msg
+                    if msg.meta.get("repeatable", True):  # "Confirmed." must not replace the route cue
+                        self._last_spoken_msg = msg
                     if msg.meta.get("user_request") != "summary":
                         self._recent.append((time.strftime("%H:%M:%S"), msg.text))
                     self._latest_started = msg   # some drivers skip the started event

@@ -16,10 +16,13 @@ Engines:
 from __future__ import annotations
 
 import abc
+import os
 import queue
+import tempfile
 import threading
 import time
 import warnings
+import wave
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 
@@ -119,6 +122,43 @@ _INSTALL_HINT = (
 )
 
 
+class _SilentLoop:
+    """Plays silence in the background, so Windows does not close the speaker between messages.
+
+    On the team laptop, reopening the speaker made every message start about 0.95 s
+    late (0.4 s with this loop) and an interruption take 2.1 s (0.8 s). Windows only;
+    without it speech still works, only slower.
+    """
+
+    def __init__(self) -> None:
+        self._path: Optional[str] = None
+
+    def start(self) -> None:
+        try:
+            import winsound
+            handle, self._path = tempfile.mkstemp(prefix="guidesync_silence_", suffix=".wav")
+            with os.fdopen(handle, "wb") as file, wave.open(file, "wb") as sound:
+                sound.setnchannels(1)
+                sound.setsampwidth(2)
+                sound.setframerate(22050)
+                sound.writeframes(bytes(2 * 2 * 22050))   # two seconds
+            winsound.PlaySound(self._path, winsound.SND_FILENAME | winsound.SND_LOOP
+                               | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+        except (ImportError, OSError, RuntimeError):
+            self.stop()
+
+    def stop(self) -> None:
+        path, self._path = self._path, None
+        if path is None:
+            return
+        try:
+            import winsound
+            winsound.PlaySound(None, 0)
+            os.remove(path)
+        except (ImportError, OSError, RuntimeError):
+            pass
+
+
 class Pyttsx3Engine(SpeechEngine):
     """Offline speech through pyttsx3.
 
@@ -134,12 +174,14 @@ class Pyttsx3Engine(SpeechEngine):
                             team laptop rebuilding made the failure notice start ~2.3 s late
                             (0.1 s without it). Set True only if speech gets stuck/silent after
                             interrupts on some machine (run stress_interrupt.py to check).
+    keep_awake   play silence in the background so that messages start sooner (Windows).
     """
 
     def __init__(self, rate: Optional[int] = None, volume: Optional[float] = None,
                  voice: Optional[str] = None, recreate_on_interrupt: bool = False,
-                 max_speak_seconds: float = 30.0) -> None:
+                 max_speak_seconds: float = 30.0, keep_awake: bool = False) -> None:
         super().__init__()
+        self._silence = _SilentLoop() if keep_awake else None
         self.rate = rate
         self.volume = volume
         self.voice = voice
@@ -163,7 +205,10 @@ class Pyttsx3Engine(SpeechEngine):
 
     def check(self) -> List[Dict[str, Any]]:
         """Create the engine now (so problems show up at start-up) and return voices."""
-        return self.list_voices()
+        voices = self.list_voices()
+        if self._silence is not None:
+            self._silence.start()
+        return voices
 
     def list_voices(self) -> List[Dict[str, Any]]:
         def job() -> List[Dict[str, Any]]:
@@ -182,6 +227,8 @@ class Pyttsx3Engine(SpeechEngine):
         return bool(self._run(lambda: self._speak_in_thread(text, on_start), timeout=timeout))
 
     def shutdown(self) -> None:
+        if self._silence is not None:
+            self._silence.stop()
         with self._thread_lock:
             thread = self._thread
             self._thread = None

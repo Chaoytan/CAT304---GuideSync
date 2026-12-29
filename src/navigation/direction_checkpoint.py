@@ -124,6 +124,11 @@ class Route:
         ]
 
 
+def marker_size(points: Any) -> float:
+    """Return the longest side of a marker in pixels, from its four corner points."""
+    return max(dist(points[i], points[(i + 1) % 4]) for i in range(4))
+
+
 def nearest_markers(corners: Iterable[Any], ids: Iterable[int], max_ratio: float = config.MARKER_MAX_SIZE_RATIO) -> list[int]:
     """Drop markers that look much smaller, so further away, than the biggest one.
 
@@ -131,10 +136,7 @@ def nearest_markers(corners: Iterable[Any], ids: Iterable[int], max_ratio: float
     used as its size, because a marker seen at an angle gets narrower but keeps
     most of its height.
     """
-    sizes = [
-        (int(marker_id), max(dist(points[i], points[(i + 1) % 4]) for i in range(4)))
-        for marker_id, points in zip(ids, corners)
-    ]
+    sizes = [(int(marker_id), marker_size(points)) for marker_id, points in zip(ids, corners)]
     biggest = max((size for _, size in sizes), default=0.0)
     return [marker_id for marker_id, size in sizes if size * max_ratio >= biggest]
 
@@ -150,14 +152,20 @@ class MarkerReader:
         aruco = cv2.aruco
         dictionary = aruco.getPredefinedDictionary(getattr(aruco, dictionary_name))
         self.detector = aruco.ArucoDetector(dictionary, aruco.DetectorParameters())
+        self.size_ratios: dict[int, float] = {}  # last frame: marker ID -> size / picture width
 
     def read(self, frame: Any) -> list[int]:
         """Return the IDs of the nearest markers in an unannotated BGR camera frame."""
         gray = self.cv.cvtColor(frame, self.cv.COLOR_BGR2GRAY)
         corners, ids, _ = self.detector.detectMarkers(gray)
+        self.size_ratios = {}
         if ids is None:
             return []
-        return nearest_markers([marker.reshape(4, 2) for marker in corners], ids.flatten().tolist())
+        points, found = [marker.reshape(4, 2) for marker in corners], ids.flatten().tolist()
+        # Smallest first, so that the nearest copy counts if an ID is seen twice.
+        self.size_ratios = dict(sorted(
+            ((i, marker_size(p) / gray.shape[1]) for i, p in zip(found, points)), key=lambda item: item[1]))
+        return nearest_markers(points, found)
 
 
 def process_frame(

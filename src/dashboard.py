@@ -7,7 +7,7 @@ are drawn on the picture itself.
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from functools import lru_cache
 from typing import NamedTuple
 
@@ -207,7 +207,8 @@ def _draw_zones(picture: np.ndarray, s: float) -> None:
         _put(picture, name, x, middle, size, TEXT, True)
 
 
-def _draw_detections(picture: np.ndarray, detections: Iterable, box_scale: float, s: float) -> None:
+def _draw_detections(picture: np.ndarray, detections: Iterable, box_scale: float, s: float,
+                     distance: Callable | None = None) -> None:
     """Draw every box, then the labels on top, most important class first."""
     h, w = picture.shape[:2]
     size, pad = round(30 * s), round(10 * s)
@@ -220,6 +221,9 @@ def _draw_detections(picture: np.ndarray, detections: Iterable, box_scale: float
     taken: list[tuple[int, int, int, int]] = []
     for d, box, colour in zip(ordered, boxes, colours):
         text = f"{d.class_name.capitalize()} {d.confidence:.2f} {d.zone}"
+        if distance is not None:
+            known = distance(d.class_name, d.box_xyxy)
+            text += f", {known[1]}" if known else ""
         label_size = (_text_width(text, size, True) + 2 * pad, round(42 * s))
         x1, y1, x2, y2 = place = _place_label(box, label_size, (w, h), taken)
         taken.append(place)
@@ -415,6 +419,7 @@ def draw(
     route_mode: str = "none",
     progress: Iterable[tuple[str, str]] = (),
     detector_width: int = config.INPUT_WIDTH,
+    distance: Callable | None = None,
 ) -> np.ndarray:
     """Return the complete dashboard for one camera frame, without changing the frame."""
     h, w = frame.shape[:2]
@@ -432,13 +437,16 @@ def draw(
     left = panel.shape[1]
     view = np.empty((height, left + w, 3), dtype=np.uint8)
     view[:, :left] = panel
-    _put(view, f"{fps:.0f} FPS     {latency_ms:.0f} ms", round(32 * s), height - round(34 * s), round(24 * s), MUTED_TEXT)
+    speed = f"{fps:.0f} FPS     {latency_ms:.0f} ms"
+    if checkpoint and checkpoint.get("distance_m"):
+        speed += f"     Marker {checkpoint['distance_m']:.1f} m"
+    _put(view, speed, round(32 * s), height - round(34 * s), round(24 * s), MUTED_TEXT)
     picture = view[:h, left:]
     picture[:] = frame
 
     if camera_status == "ok":
         _draw_zones(picture, s)
-        _draw_detections(picture, detections, w / detector_width, s)
+        _draw_detections(picture, detections, w / detector_width, s, distance)
         if summary is not None:
             margin = round(40 * s)
             popup = _summary_popup(w - 2 * margin, h - 2 * margin, summary[0], tuple(summary[1]), s)

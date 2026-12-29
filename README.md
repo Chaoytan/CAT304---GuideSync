@@ -21,6 +21,7 @@ python main.py --source "http://...:8080/video"       # IP camera stream or vide
 python main.py --fake --no-voice                      # FakeDetector scenario (no camera/YOLO)
 python main.py --route basic                          # obstacle + 3-marker ArUco route (DICT_4X4_50)
 python main.py --route lounge                         # obstacle + 6-marker lounge route (DICT_4X4_100)
+python main.py --route lounge --distance --phone      # also say distances, and allow a phone remote
 
 python -m scripts.navigation.checkpoint_demo          # Module 2 sample route (no camera/YOLO)
 python -m scripts.navigation.checkpoint_demo --lounge # Module 2 branching lounge route sample
@@ -29,11 +30,15 @@ python -m scripts.tts.replay                          # Module 3 baseline vs sup
 ```
 Keys in the `main.py` debug preview window, also listed on the left of the window (wearer hears speech only):
 - `q`: quit
-- `m`: mute/unmute (pause/resume routine speech)
+- `m`: mute/unmute (while muted, only camera and failure warnings are spoken; other phone actions are not done and say "You are muted. Unmute to continue.")
 - `v`: repeat last spoken message
 - `s`: speak summary of recent objects, and show it in full with the recently spoken messages (press again to close and stop it; while muted it is only shown)
 - `f`: full screen on/off (starts in full screen)
 - With `--route`: `c` confirm checkpoint, `l`/`r` choose branch (`lounge`), `x` reset route
+
+### Distance and phone remote (optional, off by default)
+- `--distance`: route cues start with the approximate distance to the marker (`Marker about 2 metres away. Second junction ...`), and later updates say only the distance. Objects get a rough estimate (`Chair, centre of view, about 2 metres.`): less than 1, about 1, 2 or 3, or more than 3 metres. If the printed black square is not 15 cm wide, give its size, e.g. `--marker-cm 16.5`.
+- `--phone`: prints an address and shows a QR code. Open it on a phone on the same Wi-Fi and use the whole screen without looking: tap = confirm, swipe left/right = choose a branch, up = repeat, down = mute. Screen readers use swipes themselves, so add `/buttons` to the address for normal big buttons. The phone is only a remote: camera, detection and speech stay on the laptop. The address changes on every run.
 
 Each `main.py` run writes a CSV (`time`, `fps`, `latency_ms`, `n_detections`, `message`, `checkpoint_status`) to `logs/`.
 
@@ -51,6 +56,8 @@ Each `main.py` run writes a CSV (`time`, `fps`, `latency_ms`, `n_detections`, `m
 | `src/obstacle_analyzer.py` | Rule-based priority helper restricted to the five target classes |
 | `src/navigation/` | Module 2: ArUco checkpoint reader (`direction_checkpoint.py`), `LoungeRoute` (`lounge.py`), and `routes/*.json` |
 | `src/voice_guidance.py`, `src/tts/` | Module 3: `VoiceGuidance` facade and priority TTS engine (`pyttsx3` Zira, cooldown, staleness check) |
+| `src/distance.py` | Optional distance to markers and rough distance to objects (`--distance`) |
+| `src/phone_remote.py` | Optional phone remote web page (`--phone`) |
 | `src/dashboard.py` | Team dashboard (status, route progress and key panel; camera picture with labelled boxes and zones; message bar) |
 | `scripts/camera/` | Camera diagnostics (`find_cam.py`, `preview.py`, `fps_test.py`, `marker_test.py`) |
 | `scripts/detection/` | Detector demos, evaluation, dataset import, fine-tuning, threshold tuning (`run_detector.py`, `train.py`, etc.) |
@@ -64,4 +71,5 @@ Each `main.py` run writes a CSV (`time`, `fps`, `latency_ms`, `n_detections`, `m
 - **Model & classes:** `models/yolo11n_guidesync_v1.pt` (included) is Ultralytics YOLO11n fine-tuned on our own labelled images, restricted to five classes: `person`, `chair`, `backpack`, `bottle`, `dining table`. Its confidence thresholds are in `src/config.py`; always change the model and its thresholds together.
 - **Baseline:** the pretrained `yolo11n.pt` is not included. It is only needed as the starting point for `scripts/detection/train.py`.
 - **Credit:** YOLO11 is by [Ultralytics](https://github.com/ultralytics/ultralytics) (AGPL-3.0).
-- **No distance claims:** Messages report object and horizontal zone only (e.g., `Chair, centre of view.`).
+- **Distance:** By default, messages report object and horizontal zone only (e.g., `Chair, centre of view.`). With `--distance`, object metres are a rough estimate that assumes the object is as big as the ones in our 3 m reference photos; it is not a measurement. Its accuracy at other distances has not been measured.
+- **Speech order:** Route cues are spoken before objects and stop an object sentence that is being spoken. The speech rate is 200 words per minute; set `SPEECH_RATE` to change it.
